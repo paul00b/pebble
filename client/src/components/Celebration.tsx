@@ -4,7 +4,7 @@ import { Confetti } from "./Confetti";
 import { playSound } from "@/lib/sound";
 import { useStore } from "@/lib/store";
 
-const COLORS = ["#6ee7d6", "#7dd3fc", "#a78bfa", "#f4a8c7", "#fbbf72", "#86efac"];
+const COLORS = ["#ffffff", "#14203a", "#ffe066", "#ff8f66", "#2459d6", "#d8324a"];
 
 /** A radial confetti pop centered on a point - used for click/tap bursts.
  *  Pass `color` to tint roughly half the pieces with that player's color. */

@@ -2,7 +2,7 @@
 // create → start → private-view → action path exactly as the browser would.
 import { io } from "socket.io-client";
 
-const URL = "http://localhost:3001";
+const URL = process.env.PEBBLE_URL ?? `http://localhost:${process.env.PORT ?? 3001}`;
 let pass = 0;
 const ok = (c, m) => { if (!c) { console.error("❌", m); process.exit(1); } pass++; console.log("✅", m); };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));

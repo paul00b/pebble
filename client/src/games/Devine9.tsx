@@ -1,343 +1,344 @@
+import { useEffect, useRef } from "react";
 import { motion } from "framer-motion";
-import { Avatar, Button, GlassCard } from "@/components/primitives";
-import { Celebration } from "@/components/Celebration";
+import { Avatar, Button, cx } from "@/components/primitives";
+import { Icon } from "@/components/Icon";
+import { playSound } from "@/lib/sound";
 import { useStore } from "@/lib/store";
+import { useClock } from "@/lib/useClock";
 import { useT } from "@/lib/useT";
-import { remaining, useClock } from "@/lib/useClock";
-import type { Devine9Team, Devine9View, Player, RoomState } from "@shared";
+import { HostAction, PlayerStrip, Results, StatusBar, type Rank, type SeatInfo } from "./kit";
+import { FitText, TEAMS, TEAM_BG, TEAM_TEXT, TeamMark, TeamScore, TeamTag, clock, otherTeam, useTeamWords, type Team } from "./teams";
+import type { Devine9View, Player, RoomState } from "@shared";
 
-const TEAM_HEX: Record<Devine9Team, string> = { red: "#fb7185", blue: "#7dd3fc" };
-const other = (t: Devine9Team): Devine9Team => (t === "red" ? "blue" : "red");
-
-type T = (k: string, p?: Record<string, string | number>) => string;
+type Players = Record<string, Player>;
+const NINE = [0, 1, 2, 3, 4, 5, 6, 7, 8];
+/** Keep in sync with REVEAL_MS in server/src/games/devine9.ts (bar only). */
+const REVEAL_MS = 60_000;
+const signed = (n: number) => (n > 0 ? `+${n}` : String(n));
 
 export function Devine9({ room }: { room: RoomState }) {
-  const t = useT();
   const game = room.game as Devine9View;
+  const players: Players = Object.fromEntries(room.players.map((p) => [p.id, p]));
+  if (game.phase === "setup") return <Setup room={room} game={game} players={players} />;
+  if (game.phase === "over") return <Over room={room} game={game} players={players} />;
+  return <Turn room={room} game={game} players={players} />;
+}
+
+/* ── Setup ──────────────────────────────────────────────────────────────── */
+
+function Setup({ room, game, players }: { room: RoomState; game: Devine9View; players: Players }) {
+  const t = useT();
+  const words = useTeamWords();
   const youId = useStore((s) => s.youId);
-  const players = Object.fromEntries(room.players.map((p) => [p.id, p])) as Record<string, Player>;
-  const teamName = (team: Devine9Team) => t(team === "red" ? "d9.red" : "d9.blue");
-
-  if (game.phase === "setup")
-    return <Setup game={game} players={players} youId={youId} teamName={teamName} t={t} />;
-  if (game.phase === "over")
-    return <Results game={game} youId={youId} teamName={teamName} t={t} />;
-
-  return <Round game={game} players={players} youId={youId} teamName={teamName} t={t} />;
-}
-
-/* ── Setup: pick a team ───────────────────────────────────────────────────── */
-function Setup({
-  game,
-  players,
-  youId,
-  teamName,
-  t,
-}: {
-  game: Devine9View;
-  players: Record<string, Player>;
-  youId: string | null;
-  teamName: (team: Devine9Team) => string;
-  t: T;
-}) {
-  const room = useStore((s) => s.room);
   const gameAction = useStore((s) => s.gameAction);
-  const isHost = room?.hostId === youId;
-  const ready = (["red", "blue"] as const).every((team) =>
-    game.members.some((m) => m.team === team)
-  );
-  const roster = (team: Devine9Team) => game.members.filter((m) => m.team === team);
+  const empty = TEAMS.find((team) => !game.members.some((m) => m.team === team));
+  const missing = empty && t("d9.missing", { les: words(empty).les });
 
   return (
-    <div className="flex flex-1 flex-col gap-4 pb-6">
-      <h2 className="text-center font-display text-2xl text-cloud">{t("d9.chooseTeam")}</h2>
-
-      <div className="grid gap-4 sm:grid-cols-2">
-        {(["red", "blue"] as const).map((team) => (
-          <GlassCard key={team} className="p-4" style={{ borderColor: `${TEAM_HEX[team]}55` }}>
-            <div className="mb-3 flex items-center justify-between">
-              <span className="font-display text-lg font-semibold" style={{ color: TEAM_HEX[team] }}>
-                {teamName(team)}
-              </span>
-              <Button
-                variant="ghost"
-                className="px-3 py-1.5 text-xs"
-                onClick={() => gameAction({ type: "setTeam", team })}
-              >
-                {t("d9.join", { team: teamName(team) })}
-              </Button>
-            </div>
-            <div className="space-y-1.5">
-              {roster(team).map((m) => (
-                <div key={m.id} className="flex items-center gap-2 text-sm">
-                  <span>{players[m.id]?.avatar}</span>
-                  <span className="text-cloud">{players[m.id]?.name}</span>
-                </div>
-              ))}
-              {roster(team).length === 0 && <div className="text-xs text-faint">-</div>}
-            </div>
-          </GlassCard>
-        ))}
-      </div>
-
-      <div className="mt-auto">
-        {isHost ? (
-          <Button full disabled={!ready} onClick={() => gameAction({ type: "begin" })}>
-            {ready ? t("d9.begin") : t("d9.needTeams")}
-          </Button>
-        ) : (
-          <div className="rounded-2xl border border-white/10 bg-white/5 py-3 text-center text-sm text-mist">
-            {t("common.waitingHost")}
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
-
-/* ── A turn (play + reveal) ───────────────────────────────────────────────── */
-function Round({
-  game,
-  players,
-  youId,
-  teamName,
-  t,
-}: {
-  game: Devine9View;
-  players: Record<string, Player>;
-  youId: string | null;
-  teamName: (team: Devine9Team) => string;
-  t: T;
-}) {
-  const room = useStore((s) => s.room);
-  const gameAction = useStore((s) => s.gameAction);
-  const isHost = room?.hostId === youId;
-  const clock = useClock();
-
-  const checkTeam = other(game.activeTeam);
-  const reveal = game.phase === "reveal";
-  const points = game.found.filter(Boolean).length - (game.bombHit ? 5 : 0);
-  const { seconds, fraction } = remaining(
-    clock,
-    game.deadline - game.turnSec * 1000,
-    game.deadline
-  );
-  const showCard = game.prompt != null; // checker (play) or everyone (reveal)
-
-  return (
-    <div className="flex flex-1 flex-col gap-3 pb-6">
-      {/* scoreboard + turn */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-3 font-display text-xl tabular-nums">
-          <span style={{ color: TEAM_HEX.red }}>{game.scores.red}</span>
-          <span className="text-faint">·</span>
-          <span style={{ color: TEAM_HEX.blue }}>{game.scores.blue}</span>
-        </div>
-        <div className="text-xs text-faint">
-          {t("d9.turnOf", { n: game.turn, total: game.totalTurns })}
-        </div>
-      </div>
-
-      {/* who's guessing */}
-      <div className="text-center text-sm">
-        <span style={{ color: TEAM_HEX[game.activeTeam] }} className="font-semibold">
-          {teamName(game.activeTeam)}
-        </span>{" "}
-        <span className="text-mist">{t("d9.guesses")}</span>
-        <span className="mx-1 text-faint">·</span>
-        <span className="text-faint">{t("d9.holdsCard", { team: teamName(checkTeam) })}</span>
-      </div>
-
-      {/* timer (once started, until reveal) */}
-      {game.started && !reveal && (
-        <div className="space-y-1">
-          <div className="h-2 overflow-hidden rounded-full bg-white/10">
-            <motion.div
-              className="h-full rounded-full"
-              style={{
-                width: `${fraction * 100}%`,
-                background: fraction < 0.25 ? "#fb7185" : "var(--color-accent)",
-              }}
-            />
-          </div>
-          <div className="text-center font-display text-sm tabular-nums text-mist">
-            {Math.max(0, seconds).toFixed(0)}s · {game.foundCount}/9
-          </div>
-        </div>
-      )}
-
-      {/* ── checker's card / reveal card ── */}
-      {showCard ? (
-        <>
-          <GlassCard strong className="p-4 text-center">
-            <div className="text-xs uppercase tracking-[0.15em] text-faint">{t("d9.theme")}</div>
-            <div className="mt-1 font-display text-xl font-semibold text-cloud">{game.prompt}</div>
-          </GlassCard>
-
-          {/* before the timer: read aloud + start (checker only) */}
-          {!game.started && !reveal && game.youAreChecker && (
-            <Button full onClick={() => gameAction({ type: "start" })}>
-              {t("d9.startTimer")}
-            </Button>
-          )}
-          {!game.started && !reveal && game.youAreChecker && (
-            <p className="text-center text-xs text-faint">{t("d9.readAloud")}</p>
-          )}
-
-          {/* during reveal, let the card-holder fix answers they missed */}
-          {reveal && game.youAreChecker && (
-            <p className="text-center text-xs text-faint">{t("d9.adjustHint")}</p>
-          )}
-
-          {/* the 9 answers */}
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-            {(game.answers ?? []).map((word, i) => {
-              const found = game.found[i];
-              const clickable = game.youAreChecker && (game.started || reveal);
-              return (
-                <motion.button
-                  key={i}
-                  disabled={!clickable}
-                  onClick={() => clickable && gameAction({ type: "validate", index: i })}
-                  whileTap={clickable ? { scale: 0.95 } : undefined}
-                  className={`flex items-center justify-between gap-1 rounded-xl px-3 py-2.5 text-left text-sm font-medium transition-colors ${
-                    clickable ? "cursor-pointer" : ""
-                  }`}
-                  style={{
-                    background: found ? "rgba(110,231,214,0.18)" : "rgba(255,255,255,0.05)",
-                    border: `1px solid ${found ? "rgba(110,231,214,0.6)" : "rgba(255,255,255,0.1)"}`,
-                    color: found ? "#6ee7d6" : reveal ? "var(--color-faint)" : "var(--color-cloud)",
-                  }}
-                >
-                  <span className="truncate">{word}</span>
-                  <span className="shrink-0">{found ? "✓" : ""}</span>
-                </motion.button>
-              );
-            })}
-          </div>
-
-          {/* the bomb word */}
-          {game.bomb != null && (
-            <motion.button
-              disabled={!(game.youAreChecker && (game.started || reveal))}
-              onClick={() =>
-                game.youAreChecker && (game.started || reveal) && gameAction({ type: "bomb" })
-              }
-              whileTap={game.youAreChecker && (game.started || reveal) ? { scale: 0.97 } : undefined}
-              className="flex items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold transition-colors"
-              style={{
-                background: game.bombHit ? "rgba(251,113,133,0.22)" : "rgba(251,113,133,0.06)",
-                border: `1px solid ${game.bombHit ? "#fb7185" : "rgba(251,113,133,0.4)"}`,
-                color: "#fb7185",
-              }}
+    <div className="flex flex-1 flex-col">
+      <StatusBar mine={false}>{t("d9.setup")}</StatusBar>
+      <p className="mx-auto max-w-xl py-1.5 text-center leading-snug short:hidden">{t("d9.setupHint")}</p>
+      <div className="mx-auto grid w-full max-w-4xl flex-1 grid-cols-2 gap-2 pt-1 sm:max-h-[32rem] sm:gap-4">
+        {TEAMS.map((team) => {
+          const mine = game.youTeam === team;
+          const people = game.members.filter((m) => m.team === team);
+          return (
+            <button
+              key={team}
+              type="button"
+              disabled={mine}
+              aria-pressed={mine}
+              onClick={() => gameAction({ type: "setTeam", team })}
+              className={cx("flex flex-col gap-2.5 rounded-panel p-2.5 text-left sm:p-4", TEAM_BG[team], mine && "outline-4 outline-ink")}
             >
-              💣 {game.bomb} {game.bombHit && <span className="tabular-nums">−5</span>}
-            </motion.button>
-          )}
-        </>
-      ) : (
-        // Guessing team / spectators during play: no words, just the heat.
-        <GlassCard strong className="grid flex-1 place-items-center p-8 text-center">
-          <div>
-            <div className="text-5xl">👂</div>
-            <div className="mt-3 font-display text-lg text-cloud">
-              {game.youTeam === game.activeTeam ? t("d9.yourTeamGuess") : t("d9.listen")}
-            </div>
-            <div className="mt-1 text-sm text-faint">
-              {game.started ? t("d9.foundSoFar", { n: game.foundCount }) : t("d9.getReady")}
-            </div>
-          </div>
-        </GlassCard>
-      )}
-
-      {/* reveal footer: points + advance */}
-      {reveal && (
-        <div className="mt-1 space-y-3">
-          <div className="text-center font-display text-lg">
-            <span style={{ color: TEAM_HEX[game.activeTeam] }}>{teamName(game.activeTeam)}</span>{" "}
-            <span className="text-cloud">
-              {t("d9.scored", { n: game.roundPoints ?? points })}
-            </span>
-            {game.bombHit && <span className="ml-2 text-sm text-rose-300">💣 −5</span>}
-          </div>
-          {isHost ? (
-            <Button full onClick={() => gameAction({ type: "next" })}>
-              {game.turn >= game.totalTurns ? t("d9.seeResults") : t("d9.nextTurn")}
-            </Button>
-          ) : (
-            <div className="text-center text-sm text-mist">{t("common.waitingHost")}</div>
-          )}
-        </div>
-      )}
-
-      {/* tiny roster so you know who's where */}
-      <div className="mt-auto flex flex-wrap justify-center gap-x-4 gap-y-1 pt-2 text-xs">
-        {game.members.map((m) => (
-          <span
-            key={m.id}
-            className="flex items-center gap-1"
-            style={{ color: m.team ? TEAM_HEX[m.team] : "var(--color-faint)" }}
-          >
-            {players[m.id]?.avatar} {players[m.id]?.name}
-          </span>
-        ))}
+              <span className="flex w-full items-center justify-center gap-2 font-display text-2xl leading-none sm:py-2 sm:text-4xl">
+                <TeamMark team={team} size={20} />
+                {words(team).name}
+              </span>
+              <span className="flex w-full flex-1 flex-col gap-1.5 short:flex-row short:flex-wrap short:content-start short:gap-x-4 rounded-control bg-paper p-2.5 text-ink sm:gap-2.5 sm:p-4">
+                {people.length === 0 && <span className="text-soft">{t("d9.nobody")}</span>}
+                {people.map(({ id }) => (
+                  <span key={id} className="flex min-w-0 items-center gap-2">
+                    <Avatar emoji={players[id]?.avatar ?? "?"} color={players[id]?.color ?? "#fff"} size={30} dim={!players[id]?.connected} />
+                    <span className={cx("min-w-0 truncate sm:text-lg", id === youId ? "font-bold" : "font-medium")}>
+                      {id === youId ? t("common.youCap") : players[id]?.name}
+                    </span>
+                  </span>
+                ))}
+              </span>
+              <span className={cx("grid min-h-11 w-full place-items-center rounded-control font-semibold", mine ? "bg-ink text-paper" : "bg-paper text-ink")}>
+                {mine ? t("d9.yourTeam") : t("d9.join")}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      <div className="sticky bottom-0 mx-auto w-full max-w-4xl bg-table pt-3">
+        {missing ? (
+          room.hostId === youId ? <Button full disabled>{missing}</Button> : <p className="py-3 text-center font-medium">{missing}</p>
+        ) : (
+          <HostAction room={room} label={t("d9.begin")} onClick={() => gameAction({ type: "begin" })} />
+        )}
       </div>
     </div>
   );
 }
 
-/* ── Results ──────────────────────────────────────────────────────────────── */
-function Results({
-  game,
-  youId,
-  teamName,
-  t,
-}: {
-  game: Devine9View;
-  youId: string | null;
-  teamName: (team: Devine9Team) => string;
-  t: T;
-}) {
-  const room = useStore((s) => s.room);
-  const toLobby = useStore((s) => s.toLobby);
-  const retry = useStore((s) => s.retry);
-  const isHost = room?.hostId === youId;
-  const youWon = game.winner !== "tie" && game.winner != null && game.youTeam === game.winner;
+/* ── A turn ─────────────────────────────────────────────────────────────── */
+
+function Turn({ room, game, players }: { room: RoomState; game: Devine9View; players: Players }) {
+  const t = useT();
+  const words = useTeamWords();
+  const gameAction = useStore((s) => s.gameAction);
+  useTurnSounds(game);
+
+  const guessers = game.activeTeam;
+  const holders = otherTeam(guessers);
+  const holding = game.youAreChecker;
+  const guessing = game.youTeam === guessers;
+  const reveal = game.phase === "reveal";
+
+  const status = reveal
+    ? holding
+      ? t("d9.st.fix")
+      : t("d9.st.reveal", { Les: words(holders).Les })
+    : game.started
+      ? holding
+        ? t("d9.st.tick")
+        : guessing
+          ? t("d9.st.shout")
+          : t("d9.st.watch", { Les: words(guessers).Les })
+      : holding
+        ? t("d9.st.read")
+        : t("d9.st.waitRead", { Les: words(holders).Les });
+
+  const timer = reveal
+    ? { start: game.deadline - REVEAL_MS, deadline: game.deadline }
+    : game.started
+      ? { start: game.deadline - game.turnSec * 1000, deadline: game.deadline }
+      : undefined;
+
+  const seats: SeatInfo[] = [guessers, holders].flatMap((team) =>
+    game.members
+      .filter((m) => m.team === team && players[m.id])
+      .map((m) => ({
+        player: players[m.id],
+        active: team === (game.started ? guessers : holders) && !reveal,
+        value: <TeamMark team={team} size={12} className={TEAM_TEXT[team]} />,
+        note: t(team === guessers ? "d9.guesses" : "d9.holds"),
+      }))
+  );
 
   return (
-    <div className="grid flex-1 place-items-center">
-      <Celebration auto={!!youWon} />
-      <GlassCard
-        strong
-        className="w-full max-w-sm p-7 text-center"
-        initial={{ opacity: 0, scale: 0.92, y: 20 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        transition={{ type: "spring", stiffness: 200, damping: 20 }}
-      >
-        <div className="text-5xl">🏆</div>
-        <div className="mt-2 font-display text-2xl font-semibold text-cloud">
-          {game.winner === "tie"
-            ? t("d9.tie")
-            : t("d9.teamWins", { team: teamName(game.winner as Devine9Team) })}
+    <div className="flex flex-1 flex-col">
+      <StatusBar mine={!reveal && (holding || (guessing && game.started))} timer={timer}>
+        {status}
+      </StatusBar>
+      <PlayerStrip seats={seats} className="short:hidden" />
+      <div className="mb-2.5 mt-1 flex shrink-0 items-stretch justify-center gap-2 short:hidden sm:gap-4">
+        <TeamScore team="red" value={game.scores.red} label={t("d9.points")} active={guessers === "red"} />
+        <div className="grid min-h-14 min-w-0 max-w-xl flex-1 place-items-center rounded-control bg-paper/40 px-2 text-center font-semibold leading-tight">
+          {reveal ? (
+            <motion.span
+              initial={{ scale: 0.6, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              transition={{ type: "spring", stiffness: 380, damping: 20 }}
+              className="font-display text-xl leading-none min-[24rem]:text-2xl sm:text-4xl"
+            >
+              {t("d9.scored", { pts: signed(game.roundPoints ?? 0), les: words(guessers).les })}
+            </motion.span>
+          ) : (
+            t("d9.turn", { n: game.turn, total: game.totalTurns })
+          )}
         </div>
-        <div className="mt-4 flex items-center justify-center gap-6 font-display text-3xl tabular-nums">
-          <span style={{ color: TEAM_HEX.red }}>{game.scores.red}</span>
-          <span className="text-faint text-xl">·</span>
-          <span style={{ color: TEAM_HEX.blue }}>{game.scores.blue}</span>
-        </div>
-        {isHost ? (
-          <div className="mt-6 flex flex-col gap-2">
-            <Button full onClick={toLobby}>
-              {t("common.backToLobby")}
-            </Button>
-            <Button full variant="ghost" onClick={retry}>
-              {t("common.retry")}
-            </Button>
-          </div>
+        <TeamScore team="blue" value={game.scores.blue} label={t("d9.points")} active={guessers === "blue"} />
+      </div>
+
+      {game.answers ? <Card game={game} /> : <Stage game={game} guessing={guessing} />}
+
+      <div className="sticky bottom-0 mx-auto w-full max-w-3xl bg-table empty:hidden [&:not(:empty)]:pt-3">
+        {reveal ? (
+          <HostAction
+            room={room}
+            label={game.turn >= game.totalTurns ? t("d9.seeResults") : t("d9.next")}
+            onClick={() => gameAction({ type: "next" })}
+          />
+        ) : game.started ? null : holding ? (
+          <Button full size="lg" onClick={() => gameAction({ type: "start" })}>{t("d9.start", { n: game.turnSec })}</Button>
         ) : (
-          <div className="mt-6 text-sm text-mist">{t("common.waitingHost")}</div>
+          <LateStart game={game} canStart={guessing || room.hostId === useStore.getState().youId} />
         )}
-      </GlassCard>
+      </div>
     </div>
+  );
+}
+
+function useTurnSounds(game: Devine9View) {
+  const was = useRef(game);
+  useEffect(() => {
+    const before = was.current;
+    was.current = game;
+    if (before === game) return;
+    if (game.bombHit && !before.bombHit) playSound("explode");
+    else if (game.phase === "reveal" && before.phase === "play") playSound("alert");
+    else if (game.foundCount > before.foundCount) playSound("right");
+  }, [game]);
+}
+
+/** The card, for whoever may see it: the holders during the turn, all of us at
+ *  the reveal. Nine big keys to tap, and the bomb. */
+function Card({ game }: { game: Devine9View }) {
+  const t = useT();
+  const gameAction = useStore((s) => s.gameAction);
+  const reveal = game.phase === "reveal";
+  const live = game.youAreChecker && (game.started || reveal);
+
+  return (
+    <div className="mx-auto flex min-h-64 w-full max-w-4xl flex-1 flex-col gap-2 sm:gap-3 lg:max-h-[42rem]">
+      <div className="h-15 shrink-0 rounded-control bg-paper px-3 py-1 sm:h-20 short:h-10">
+        <FitText text={game.prompt ?? ""} display min={17} max={44} />
+      </div>
+      <div className="grid min-h-0 flex-1 grid-cols-3 grid-rows-3 gap-2 sm:gap-3">
+        {NINE.map((i) => {
+          const on = game.found[i];
+          const word = game.answers?.[i] ?? "";
+          return (
+            <motion.button
+              key={i}
+              type="button"
+              disabled={!live}
+              aria-pressed={on}
+              aria-label={word}
+              onClick={() => gameAction({ type: "validate", index: i, on: !on })}
+              whileTap={live ? { scale: 0.94 } : undefined}
+              className={cx(
+                "flex min-h-11 flex-col rounded-control p-1.5 transition-colors disabled:cursor-default",
+                on ? "bg-good text-white" : reveal && !live ? "bg-paper/40" : "piece"
+              )}
+            >
+              <span className="min-h-0 w-full flex-1"><FitText text={word} min={13} max={34} /></span>
+              {on ? (
+                <span className="mx-auto h-5 shrink-0 short:hidden"><Icon name="check" size={20} /></span>
+              ) : reveal ? (
+                <span className="shrink-0 text-xs leading-tight short:hidden">{t("d9.notSaid")}</span>
+              ) : null}
+            </motion.button>
+          );
+        })}
+      </div>
+      <motion.button
+        type="button"
+        disabled={!live}
+        aria-pressed={game.bombHit}
+        onClick={() => gameAction({ type: "bomb", on: !game.bombHit })}
+        whileTap={live ? { scale: 0.97 } : undefined}
+        className={cx(
+          "flex min-h-14 shrink-0 items-center gap-3 rounded-control px-4 py-1.5 text-left disabled:cursor-default sm:min-h-18 short:min-h-11",
+          game.bombHit ? "bg-bad text-white" : "bg-ink text-paper"
+        )}
+      >
+        <span className="text-3xl leading-none" aria-hidden>{game.bombHit ? "💥" : "💣"}</span>
+        <span className="min-w-0 leading-tight">
+          <span className="block font-bold sm:text-xl">{t("d9.bombLabel", { word: game.bomb ?? "" })}</span>
+          <span className="block text-sm short:hidden">{game.bombHit ? t("d9.bombSaid") : reveal ? t("d9.notSaid") : t("d9.bombHint")}</span>
+        </span>
+      </motion.button>
+    </div>
+  );
+}
+
+/** What the guessing team looks at while shouting: the theme, huge. */
+function Stage({ game, guessing }: { game: Devine9View; guessing: boolean }) {
+  const t = useT();
+  const theme = game.spokenPrompt;
+  return (
+    <div className="mx-auto flex min-h-56 w-full max-w-4xl flex-1 flex-col gap-2.5 sm:gap-4">
+      <div className="flex min-h-28 flex-1 flex-col rounded-panel bg-paper p-4 sm:p-8 lg:max-h-[32rem]">
+        {theme ? (
+          <FitText text={theme} display min={24} max={104} className="min-h-0 w-full flex-1" />
+        ) : (
+          <div className="grid flex-1 place-items-center">
+            <div className="flex max-w-md flex-col items-center gap-3 text-center">
+              <span className="text-6xl leading-none short:hidden sm:text-8xl" aria-hidden>📣</span>
+              {guessing && <h2 className="font-display text-3xl leading-none sm:text-5xl">{t("d9.ready")}</h2>}
+              <p className="text-lg leading-snug">{t("d9.rule")} {t("d9.ruleBomb")}</p>
+            </div>
+          </div>
+        )}
+      </div>
+      {theme && (
+        <>
+          <div className="flex shrink-0 flex-col items-center gap-2">
+            <div className="flex gap-1.5 sm:gap-3" aria-hidden>
+              {NINE.map((i) => (
+                <motion.span
+                  key={`${i}${i < game.foundCount}`}
+                  initial={i < game.foundCount ? { scale: 0.5 } : false}
+                  animate={{ scale: 1 }}
+                  transition={{ type: "spring", stiffness: 420, damping: 14 }}
+                  className={cx(
+                    "grid h-8 w-8 place-items-center sm:h-14 sm:w-14",
+                    ["pebble-a", "pebble-b", "pebble-c"][i % 3],
+                    i < game.foundCount ? "bg-good text-white" : "bg-paper/50 outline-2 -outline-offset-2 outline-line"
+                  )}
+                >
+                  {i < game.foundCount && <Icon name="check" size={18} />}
+                </motion.span>
+              ))}
+            </div>
+            <p role="status" className="font-display text-2xl leading-none sm:text-4xl">{t("d9.found", { n: game.foundCount })}</p>
+          </div>
+          <p className={cx("shrink-0 rounded-control px-3 py-2 text-center font-semibold leading-tight", game.bombHit ? "bg-bad text-white" : "short:hidden")}>
+            {game.bombHit ? `💥 ${t("d9.bombSaid")}` : t("d9.rule")}
+          </p>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** The holders are away: after a while the guessers (or the host) can launch. */
+function LateStart({ game, canStart }: { game: Devine9View; canStart: boolean }) {
+  const t = useT();
+  const gameAction = useStore((s) => s.gameAction);
+  const now = useClock(500);
+  if (!canStart || !game.anyoneStartsAt) return null;
+  const left = game.anyoneStartsAt - now;
+  return left > 0 ? (
+    <p className="py-1.5 text-center text-sm leading-tight">{t("d9.startIn", { time: clock(left) })}</p>
+  ) : (
+    <Button full onClick={() => gameAction({ type: "start" })}>{t("d9.startAnyway")}</Button>
+  );
+}
+
+/* ── The end ────────────────────────────────────────────────────────────── */
+
+function Over({ room, game, players }: { room: RoomState; game: Devine9View; players: Players }) {
+  const t = useT();
+  const words = useTeamWords();
+  const win = game.winner;
+  useEffect(() => playSound("win"), []);
+  const order: Team[] = win === "blue" ? ["blue", "red"] : ["red", "blue"];
+  const ranks: Rank[] = order.flatMap((team) =>
+    game.members
+      .filter((m) => m.team === team && players[m.id])
+      .map((m) => ({
+        player: players[m.id],
+        rank: win === "tie" || win === team ? 1 : 2,
+        score: (
+          <span className="flex items-center gap-2">
+            <TeamTag team={team}>{words(team).name}</TeamTag>
+            <span className="w-8 text-right">{game.scores[team]}</span>
+          </span>
+        ),
+      }))
+  );
+  return (
+    <Results
+      room={room}
+      title={!win || win === "tie" ? t("d9.tie") : win === game.youTeam ? t("d9.youWin") : t("d9.teamWins", { Les: words(win).Les })}
+      subtitle={t("d9.final", { red: game.scores.red, blue: game.scores.blue })}
+      ranks={ranks}
+    />
   );
 }

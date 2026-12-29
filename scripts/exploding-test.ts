@@ -174,4 +174,65 @@ const cur = (s: any): string => s.order[s.turnIdx];
   ok(s.phase === "over" && s.winnerId === "a", "ek: left alone, the last player wins");
 }
 
+// K. Which card moved is a secret between the two players involved.
+{
+  const s = fresh("a", "b", "c");
+  setHand(s, "a", ["tacocat", "tacocat"]);
+  setHand(s, "b", ["defuse"]);
+  exploding.action(s, "a", { type: "play", card: "tacocat", combo: "pair", target: "b" }, P());
+  closeWindow(s);
+  const seen = (id: string) => (exploding.playerView!(s, id) as any).lastEvent;
+  ok(seen("a").card === "defuse" && seen("b").card === "defuse", "ek: thief and victim know the stolen card");
+  ok(seen("c").hidden === true && seen("c").card !== "defuse", "ek: the others only learn that a card moved");
+}
+
+// L. Passing closes the window early, whoever holds a Nope.
+{
+  const s = fresh("a", "b", "c");
+  setHand(s, "a", ["skip"]); setHand(s, "b", ["nope"]); setHand(s, "c", []);
+  exploding.action(s, "a", { type: "play", card: "skip" }, P());
+  ok((exploding.playerView!(s, "c") as any).youCanPass === true, "ek: you may pass even without a Nope");
+  ok(!exploding.action(s, "a", { type: "pass" }, P()), "ek: the actor has nothing to pass on");
+  exploding.action(s, "c", { type: "pass" }, P());
+  ok(s.phase === "react", "ek: the window waits for everyone");
+  exploding.action(s, "b", { type: "nope" }, P());
+  ok((exploding.playerView!(s, "c") as any).youCanPass === true, "ek: a Nope asks everyone again");
+  exploding.action(s, "a", { type: "pass" }, P()); exploding.action(s, "c", { type: "pass" }, P());
+  ok(s.phase === "play" && cur(s) === "a", "ek: once all have passed, the Nope sticks at once");
+}
+
+// M. A target leaving does not erase the turns the current player owes.
+{
+  const s = fresh("a", "b", "c");
+  setHand(s, "a", ["favor"]); s.turnsLeft = 2;
+  exploding.action(s, "a", { type: "play", card: "favor", target: "b" }, P());
+  exploding.onLeave(s, "b", 2000);
+  ok(s.phase === "play" && cur(s) === "a" && s.turnsLeft === 2, "ek: the attacked player still owes two turns");
+}
+
+// N. An absent player draws.
+{
+  const s = fresh("a", "b");
+  s.deck = ["skip", "skip"] as ExplodingCard[];
+  exploding.tick(s, (exploding.view(s) as any).turnDeadline);
+  ok(cur(s) === "b" && s.deck.length === 1, "ek: the server draws for an absent player");
+}
+
+// O. A two-player deck only gets two spare Defuses.
+{
+  const s = fresh("a", "b");
+  ok(handCount(s.deck, "defuse") === 2 && handCount(s.deck, "ek") === 1, "ek: with 2 players, 2 spare Defuses and 1 kitten in the deck");
+  ok(s.order.every((id: string) => handCount(s.players[id].hand, "defuse") === 1), "ek: with 2 players each still starts with a Defuse");
+}
+
+// P. Leaving while hiding a kitten puts it back in the deck.
+{
+  const s = fresh("a", "b", "c");
+  setHand(s, "a", ["defuse"]);
+  s.deck = ["skip", "ek", "ek"] as ExplodingCard[];
+  exploding.action(s, "a", { type: "draw" }, P());
+  exploding.onLeave(s, "a", 2000);
+  ok(handCount(s.deck, "ek") === 2 && s.phase === "play" && cur(s) === "b", "ek: a kitten is never lost with the player who was hiding it");
+}
+
 console.log(`\nExploding Kittens: all ${pass} checks passed.`);

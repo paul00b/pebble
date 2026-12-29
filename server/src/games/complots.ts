@@ -14,6 +14,9 @@
 //   assassin pay 3, kill a target, claims Assassin - the target may counter-claim Contessa
 //   coup     pay 7, kill a target, unstoppable. At 10+ coins, coup is mandatory.
 //
+// A claim that survives a challenge can still be blocked: after the reveal the
+// target alone gets a second window to answer (Captain / Contessa).
+//
 // Phase machine: action → (react → blockReact?) → lose(pick)* → resolve(pause) → next turn.
 
 import type { Player } from "../../../shared/src/types.js";
@@ -27,6 +30,7 @@ import type {
   GameAction,
 } from "../../../shared/src/games.js";
 import type { ActionContext, GameEngine, InitOptions } from "./engine.js";
+import { withTurnClock, type Clocked } from "./turnClock.js";
 
 /** How long a reaction window stays open before everyone is assumed to pass. */
 const REACT_MS = 15_000;
@@ -36,7 +40,9 @@ const LOSE_MS = 20_000;
 const RESOLVE_MS = 4_000;
 
 const ROLES: ComplotsRole[] = ["duke", "assassin", "captain", "contessa"];
-const COPIES = 3;
+/** Copies of each role. Six players hold twelve cards, so a fourth copy keeps a
+ *  deck to draw from when a proven card is swapped. */
+const copiesFor = (players: number) => (players >= 6 ? 4 : 3);
 /** Influence cards each player is dealt. */
 const START_CARDS = 2;
 
@@ -54,6 +60,8 @@ const CLAIM_ROLE: Partial<Record<ComplotsActKind, ComplotsRole>> = {
   assassin: "assassin",
 };
 
+const ACTS: ComplotsActKind[] = ["income", "foreign", "tax", "steal", "assassin", "coup"];
+
 const ASSASSIN_COST = 3;
 const COUP_COST = 7;
 const MUST_COUP_AT = 10;
@@ -66,7 +74,7 @@ interface CPlayer {
   revealed: ComplotsRole[];
 }
 
-interface CState {
+interface CState extends Clocked {
   phase: "action" | "react" | "blockReact" | "lose" | "resolve" | "over";
   order: string[];
   players: Record<string, CPlayer>;
@@ -75,11 +83,17 @@ interface CState {
   turnIdx: number;
   pending: ComplotsPending | null;
   passed: string[];
+  /** After the reveal pause, give the target their chance to block. */
+  blockNext: boolean;
   /** Players who still owe an influence; the head picks during the "lose" phase. */
   lossQueue: string[];
   deadline: number;
   duration: number;
   lastEvent: ComplotsEvent | null;
+  /** The latest events, newest first (the same objects as `lastEvent`). */
+  history: ComplotsEvent[];
+  /** Knocked-out players, first out first. */
+  out: string[];
   winnerId: string | null;
 }
 
@@ -103,6 +117,7 @@ function revealCard(s: CState, pid: string, index: number) {
   const [card] = p.cards.splice(i, 1);
   p.revealed.push(card);
   const eliminated = p.cards.length === 0;
+  if (eliminated) s.out.push(pid);
   if (s.lastEvent) {
     (s.lastEvent.losses ??= []).push({ id: pid, card, eliminated });
     if (eliminated) s.lastEvent.eliminatedId = pid;
@@ -112,7 +127,8 @@ function revealCard(s: CState, pid: string, index: number) {
 /** Knock a player fully out (used when they leave mid-game). */
 function eliminateFully(s: CState, pid: string) {
   const p = s.players[pid];
-  if (!p) return;
+  if (!p || p.cards.length === 0) return;
+  s.out.push(pid);
   while (p.cards.length > 0) p.revealed.push(p.cards.pop()!);
 }
 
@@ -134,6 +150,9 @@ function swapCard(s: CState, pid: string, role: ComplotsRole) {
 /** Everyone alive who may still react to the pending action/block. */
 function reactors(s: CState): string[] {
   if (!s.pending) return [];
+  if (s.phase === "react" && s.pending.proven) {
+    return aliveIds(s).filter((id) => id === s.pending!.targetId);
+  }
   const waitingOn = s.phase === "blockReact" ? s.pending.blockerId : s.pending.actorId;
   return aliveIds(s).filter((id) => id !== waitingOn);
 }
@@ -154,6 +173,7 @@ function pause(s: CState, now: number) {
 function endTurn(s: CState) {
   s.pending = null;
   s.passed = [];
+  s.blockNext = false;
   s.lossQueue = [];
   s.deadline = 0;
   const living = aliveIds(s);
@@ -267,12 +287,15 @@ function resolveChallenge(s: CState, challengerId: string, now: number) {
   enqueueLoss(s, truthful ? challengerId : challengedId);
 
   // Does the action still go through?
-  //  - action claim was truthful  → yes (the challenger is out of the way)
+  //  - action claim was truthful  → yes, but a target who may block it still can
   //  - action claim was a lie     → no
   //  - block was truthful         → no (the block stands)
   //  - block was a lie            → yes (the blocker is out of the way)
   const goesThrough = onBlock ? !truthful : truthful;
-  if (goesThrough) {
+  if (goesThrough && !onBlock && p.targetId && BLOCK_ROLE[p.act]) {
+    p.proven = true;
+    s.blockNext = true;
+  } else if (goesThrough) {
     applyEffectSilently(s, now);
   }
   processLosses(s, now);
@@ -320,9 +343,10 @@ function checkAllPassed(s: CState, now: number) {
   if (waiting.length === 0) windowDone(s, now);
 }
 
-export const complots: GameEngine<CState> = {
+const engine: GameEngine<CState> = {
   init(players: Player[], _now: number, _opts: InitOptions): CState {
-    const deck = shuffle(ROLES.flatMap((r) => Array(COPIES).fill(r) as ComplotsRole[]));
+    const copies = copiesFor(players.length);
+    const deck = shuffle(ROLES.flatMap((r) => Array(copies).fill(r) as ComplotsRole[]));
     const state: CState = {
       phase: "action",
       order: players.map((p) => p.id),
@@ -331,10 +355,13 @@ export const complots: GameEngine<CState> = {
       turnIdx: 0,
       pending: null,
       passed: [],
+      blockNext: false,
       lossQueue: [],
       deadline: 0,
       duration: 0,
       lastEvent: null,
+      history: [],
+      out: [],
       winnerId: null,
     };
     for (const p of players) {
@@ -350,6 +377,7 @@ export const complots: GameEngine<CState> = {
 
     if (a.type === "act") {
       if (state.phase !== "action" || pid !== currentId(state)) return false;
+      if (!ACTS.includes(a.act)) return false;
       const me = state.players[pid];
       if (me.coins >= MUST_COUP_AT && a.act !== "coup") return false;
 
@@ -430,7 +458,8 @@ export const complots: GameEngine<CState> = {
 
     if (a.type === "challenge") {
       if (state.phase === "react") {
-        if (!state.pending.claim) return false; // foreign aid claims nothing
+        // Foreign aid claims nothing, and a proven claim can't be doubted twice.
+        if (!state.pending.claim || state.pending.proven) return false;
         if (!reactors(state).includes(pid)) return false;
         resolveChallenge(state, pid, ctx.now);
         return true;
@@ -460,7 +489,14 @@ export const complots: GameEngine<CState> = {
       return true;
     }
     if (state.phase === "resolve") {
-      endTurn(state);
+      const p = state.pending;
+      if (state.blockNext && p?.targetId && alive(state, p.targetId) && alive(state, p.actorId)) {
+        state.blockNext = false;
+        state.phase = "react";
+        openWindow(state, now);
+      } else {
+        endTurn(state);
+      }
       return true;
     }
     return false;
@@ -473,9 +509,15 @@ export const complots: GameEngine<CState> = {
     state.lossQueue = state.lossQueue.filter((id) => id !== pid);
     if (state.phase === "over" || !wasAlive) return true;
 
+    if (aliveIds(state).length <= 1) {
+      endTurn(state); // settles the game
+      return true;
+    }
     const p = state.pending;
-    if (p && (p.actorId === pid || p.targetId === pid || p.blockerId === pid)) {
-      // A principal walked out mid-stand-off - drop the action and move on.
+    const inWindow = state.phase === "react" || state.phase === "blockReact";
+    if (inWindow && p && (p.actorId === pid || p.targetId === pid || p.blockerId === pid)) {
+      // A principal walked out mid-stand-off - drop the action and move on. An
+      // influence already owed (the "lose" phase) is settled below instead.
       endTurn(state);
       return true;
     }
@@ -490,11 +532,6 @@ export const complots: GameEngine<CState> = {
       // The player on the spot left - settle the (now shorter) loss queue.
       processLosses(state, now);
     }
-    const living = aliveIds(state);
-    if ((state.phase as CState["phase"]) !== "over" && living.length <= 1) {
-      state.phase = "over";
-      state.winnerId = living[0] ?? null;
-    }
     return true;
   },
 
@@ -503,6 +540,27 @@ export const complots: GameEngine<CState> = {
   view: (state) => cpView(state, null),
   playerView: (state, pid) => cpView(state, pid),
 };
+
+/** Keep the last few events, so that a refresh doesn't lose the thread. */
+const remember = (s: CState, changed: boolean) => {
+  if (s.lastEvent && s.lastEvent !== s.history[0]) s.history = [s.lastEvent, ...s.history].slice(0, 4);
+  return changed;
+};
+const recorded: GameEngine<CState> = {
+  ...engine,
+  action: (s, pid, a, ctx) => remember(s, engine.action(s, pid, a, ctx)),
+  tick: (s, now) => remember(s, engine.tick(s, now)),
+  onLeave: (s, pid, now) => remember(s, engine.onLeave(s, pid, now)),
+};
+
+export const complots = withTurnClock(recorded, {
+  waitingOn: (s) => (s.phase === "action" ? currentId(s) : null),
+  autoPlay(s, key, now) {
+    const rivals = shuffle(aliveIds(s).filter((id) => id !== key));
+    const act = s.players[key].coins >= MUST_COUP_AT ? "coup" : "income";
+    recorded.action(s, key, { type: "act", act, target: rivals[0] }, { now, isHost: false });
+  },
+});
 
 function cpView(state: CState, viewer: string | null): ComplotsView {
   const me = viewer ? state.players[viewer] : undefined;
@@ -522,7 +580,8 @@ function cpView(state: CState, viewer: string | null): ComplotsView {
       !!BLOCK_ROLE[p.act] && (p.targetId ? viewer === p.targetId : viewer !== p.actorId);
   }
   const youCanChallenge =
-    isReactor && (state.phase === "blockReact" || state.pending?.claim != null);
+    isReactor &&
+    (state.phase === "blockReact" || (state.pending?.claim != null && !state.pending.proven));
 
   return {
     kind: "complots",
@@ -550,6 +609,8 @@ function cpView(state: CState, viewer: string | null): ComplotsView {
       state.phase === "action" && alive(state, currentId(state)) &&
       state.players[currentId(state)].coins >= MUST_COUP_AT,
     lastEvent: state.lastEvent,
+    history: state.history,
+    out: state.out,
     winnerId: state.winnerId,
     over: state.phase === "over",
   };

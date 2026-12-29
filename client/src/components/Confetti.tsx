@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { motion } from "framer-motion";
 
-const COLORS = ["#6ee7d6", "#7dd3fc", "#a78bfa", "#f4a8c7", "#fbbf72", "#86efac"];
+const COLORS = ["#ffffff", "#14203a", "#ffe066", "#ff8f66", "#2459d6", "#d8324a"];
 
 /** A one-shot celebratory burst. Render it conditionally (e.g. on a win). */
 export function Confetti({ count = 80 }: { count?: number }) {

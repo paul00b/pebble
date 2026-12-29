@@ -20,7 +20,7 @@
 //
 // Targeted cards with no legal target (everyone else out or protected) are
 // played with no effect. Knowledge from Priest/Baron/King is tracked per
-// player and invalidated as soon as the seen hand changes.
+// player and invalidated as soon as the seen card may have left the hand.
 
 import type { Player } from "../../../shared/src/types.js";
 import type {
@@ -38,6 +38,7 @@ import {
   LL_VALUES,
 } from "../../../shared/src/games.js";
 import type { ActionContext, GameEngine, InitOptions } from "./engine.js";
+import { NEXT_ROUND, withTurnClock, type Clocked } from "./turnClock.js";
 
 interface LLPlayer {
   hand: LoveLetterCard[];
@@ -49,7 +50,7 @@ interface LLPlayer {
   spy: boolean;
 }
 
-interface LLState {
+interface LLState extends Clocked {
   phase: "turn" | "chancellor" | "roundEnd" | "over";
   order: string[];
   players: Record<string, LLPlayer>;
@@ -168,7 +169,16 @@ function endRound(s: LLState) {
 
   s.roundResult = { winnerId, reason, revealed, spyBonusId };
 
-  const champion = s.order.find((id) => s.players[id].tokens >= s.tokensToWin) ?? null;
+  // A round win and a Spy bonus can both reach the target at once: the most
+  // tokens wins, then the round winner.
+  const champion =
+    s.order
+      .filter((id) => s.players[id].tokens >= s.tokensToWin)
+      .sort(
+        (a, b) =>
+          s.players[b].tokens - s.players[a].tokens ||
+          Number(b === winnerId) - Number(a === winnerId)
+      )[0] ?? null;
   if (champion) {
     s.phase = "over";
     s.winnerId = champion;
@@ -194,7 +204,7 @@ function endTurn(s: LLState) {
   beginTurn(s);
 }
 
-export const loveletter: GameEngine<LLState> = {
+const engine: GameEngine<LLState> = {
   init(players: Player[], _now: number, _opts: InitOptions): LLState {
     const state: LLState = {
       phase: "turn",
@@ -245,6 +255,7 @@ export const loveletter: GameEngine<LLState> = {
       const keepIdx = p.hand.indexOf(a.card);
       const rest = p.hand.filter((_, i) => i !== keepIdx);
       p.hand = [a.card];
+      forgetHand(state, pid);
       state.deck.unshift(...rest);
       endTurn(state);
       return true;
@@ -282,7 +293,10 @@ export const loveletter: GameEngine<LLState> = {
     // The card leaves the hand, face-up.
     p.hand.splice(idx, 1);
     discard(state, pid, a.card);
-    forgetHand(state, pid);
+    // Whoever had seen the other card still knows it: it hasn't moved.
+    for (const seen of Object.values(state.knowledge)) {
+      if (seen[pid] && !p.hand.includes(seen[pid])) delete seen[pid];
+    }
 
     const event: LoveLetterEvent = {
       actor: pid,
@@ -345,8 +359,11 @@ export const loveletter: GameEngine<LLState> = {
         event.eliminatedId = target;
       } else {
         // Redraw - from the set-aside card when the deck is dry.
-        const fresh = state.deck.pop() ?? state.removed;
-        if (fresh === state.removed) state.removed = null;
+        let fresh = state.deck.pop() ?? null;
+        if (!fresh) {
+          fresh = state.removed;
+          state.removed = null;
+        }
         if (fresh) t.hand.push(fresh);
         forgetHand(state, target!);
       }
@@ -413,6 +430,30 @@ export const loveletter: GameEngine<LLState> = {
   view: (state) => llView(state, null),
   playerView: (state, pid) => llView(state, pid),
 };
+
+export const loveletter = withTurnClock(engine, {
+  waitingOn: (s) =>
+    s.phase === "roundEnd" ? NEXT_ROUND : s.phase === "over" ? null : currentId(s),
+  autoPlay(s, key, now) {
+    if (key === NEXT_ROUND) {
+      startRound(s, s.roundResult?.winnerId ?? null);
+      return;
+    }
+    const ctx = { now, isHost: false };
+    const byValue = [...s.players[key].hand].sort((a, b) => LL_VALUES[a] - LL_VALUES[b]);
+    if (s.phase === "chancellor") {
+      engine.action(s, key, { type: "keep", card: byValue[byValue.length - 1] }, ctx);
+      return;
+    }
+    // Lowest legal card first, on a random target, with a random Guard guess.
+    const targets = shuffle(targetsFor(s, key));
+    const guess = shuffle(LL_CARD_ORDER.filter((c) => c !== "guard"))[0];
+    for (const card of byValue) {
+      const target = targets[0] ?? (card === "prince" ? key : undefined);
+      if (engine.action(s, key, { type: "play", card, target, guess }, ctx)) return;
+    }
+  },
+});
 
 /** Advance past the seat that just vanished (mirrors endTurn's walk). */
 function endTurnAfterLeave(s: LLState) {

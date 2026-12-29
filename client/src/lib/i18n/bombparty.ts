@@ -1,0 +1,51 @@
+import type { Strings } from "./types";
+
+const en: Strings = {
+  "bomb.yourTurn": "Your turn: a word with {prompt}",
+  "bomb.theirTurn": "{name} needs a word with {prompt}",
+  "bomb.placeholder": "Your word",
+  "bomb.wait": "Your turn is coming",
+  "bomb.watching": "You're out. Enjoy the show!",
+  "bomb.why.short": "Too short: 3 letters at least",
+  "bomb.why.syllable": "{prompt} isn't in “{word}”",
+  "bomb.why.used": "“{word}” was already played",
+  "bomb.why.otherLanguage": "“{word}” exists, but this room plays in English",
+  "bomb.why.unknown": "“{word}” isn't in the dictionary",
+  "bomb.exploded": "{name} blew up on {prompt}",
+  "bomb.youExploded": "You blew up on {prompt}",
+  "bomb.couldSay": "You could say: {words}",
+  "bomb.letters": "Letters for an extra life: {n} of {total}",
+  "bomb.bonusLife": "All letters played: +1 life!",
+  "bomb.win": "{name} survives!",
+  "bomb.youWin": "You survived!",
+  "bomb.gameOver": "Boom, it's over",
+  "bomb.stat": "{n} words, longest: {word}",
+  "bomb.statNone": "No word found",
+  "bomb.lives": "{n} lives",
+};
+
+const fr: Strings = {
+  "bomb.yourTurn": "À toi : un mot avec {prompt}",
+  "bomb.theirTurn": "{name} cherche un mot avec {prompt}",
+  "bomb.placeholder": "Ton mot",
+  "bomb.wait": "Ton tour arrive",
+  "bomb.watching": "Tu as sauté. Profite du spectacle !",
+  "bomb.why.short": "Trop court : 3 lettres minimum",
+  "bomb.why.syllable": "Pas de {prompt} dans « {word} »",
+  "bomb.why.used": "« {word} » a déjà été joué",
+  "bomb.why.otherLanguage": "« {word} » existe, mais ici on joue en français",
+  "bomb.why.unknown": "« {word} » n'est pas dans le dictionnaire",
+  "bomb.exploded": "{name} saute sur {prompt}",
+  "bomb.youExploded": "Tu sautes sur {prompt}",
+  "bomb.couldSay": "On pouvait dire : {words}",
+  "bomb.letters": "Lettres pour une vie en plus : {n} sur {total}",
+  "bomb.bonusLife": "Toutes les lettres jouées : +1 vie !",
+  "bomb.win": "{name} survit !",
+  "bomb.youWin": "Tu as survécu !",
+  "bomb.gameOver": "Boum, c'est fini",
+  "bomb.stat": "{n} mots, le plus long : {word}",
+  "bomb.statNone": "Aucun mot trouvé",
+  "bomb.lives": "{n} vies",
+};
+
+export default { en, fr };

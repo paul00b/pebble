@@ -1,160 +1,152 @@
+import { useState } from "react";
 import { motion } from "framer-motion";
-import { Button, GlassCard } from "@/components/primitives";
+import { Button, TextField, cx } from "@/components/primitives";
 import { Wordmark } from "@/components/Wordmark";
 import { ConnectionBadge } from "@/components/ConnectionBadge";
 import { LanguageToggle } from "@/components/LanguageToggle";
 import { SoundToggle } from "@/components/SoundToggle";
+import { TABLE, useTable } from "@/lib/theme";
 import { useT } from "@/lib/useT";
-import { GAMES } from "@shared";
-
-const fadeUp = {
-  hidden: { opacity: 0, y: 22 },
-  show: (i: number) => ({
-    opacity: 1,
-    y: 0,
-    transition: { delay: 0.08 * i, type: "spring", stiffness: 120, damping: 18 },
-  }),
-};
+import { GAMES, type GameId } from "@shared";
 
 export function Landing({
   onCreate,
   onJoin,
   onSandbox,
 }: {
-  onCreate: () => void;
-  onJoin: () => void;
+  /** With a game: the room opens with it already picked. */
+  onCreate: (game?: GameId) => void;
+  onJoin: (code: string) => void;
   onSandbox: () => void;
 }) {
   const t = useT();
+  useTable("home");
+  const [code, setCode] = useState("");
+  const ready = code.trim().length >= 3;
+
   return (
-    <div className="relative mx-auto flex min-h-dvh max-w-5xl flex-col px-5">
-      {/* top bar */}
-      <motion.header
-        className="flex items-center justify-between py-5"
-        initial={{ opacity: 0, y: -12 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5 }}
-      >
+    <div className="mx-auto flex min-h-dvh max-w-6xl flex-col px-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-[env(safe-area-inset-top)] sm:px-8">
+      <ConnectionBadge />
+      <header className="-mr-2 flex h-16 items-center justify-between">
         <Wordmark />
-        <div className="flex items-center gap-2">
-          <ConnectionBadge />
+        <div className="flex items-center">
           <SoundToggle />
           <LanguageToggle />
         </div>
-      </motion.header>
+      </header>
 
-      {/* hero */}
-      <main className="flex flex-1 flex-col items-center justify-center py-10 text-center">
-        <motion.span
-          custom={0}
-          variants={fadeUp}
-          initial="hidden"
-          animate="show"
-          className="glass mb-6 rounded-full px-4 py-1.5 text-xs tracking-wide text-mist"
-        >
-          {t("landing.badge")}
-        </motion.span>
+      <main className="flex flex-1 flex-col justify-center gap-10 py-4 lg:grid lg:grid-cols-[1fr_1.1fr] lg:items-center lg:gap-14">
+        <div>
+          <h1 className="font-display text-[clamp(2.9rem,13vw,5.4rem)] leading-[0.98] -ml-0.5 lg:text-[clamp(4rem,6.6vw,6.2rem)]">
+            {t("landing.title1")} {t("landing.title2")}
+          </h1>
+          <p className="mt-6 max-w-md text-lg leading-snug">{t("landing.subtitle")}</p>
 
-        <motion.h1
-          custom={1}
-          variants={fadeUp}
-          initial="hidden"
-          animate="show"
-          className="font-display text-5xl font-bold leading-[1.05] tracking-tight text-cloud sm:text-7xl"
-        >
-          {t("landing.title1")}
-          <br />
-          <span className="hero-gradient-text">
-            {t("landing.title2")}
-          </span>
-        </motion.h1>
-
-        <motion.p
-          custom={2}
-          variants={fadeUp}
-          initial="hidden"
-          animate="show"
-          className="mt-5 max-w-xl text-balance text-lg text-mist"
-        >
-          {t("landing.subtitle")}
-        </motion.p>
-
-        <motion.div
-          custom={3}
-          variants={fadeUp}
-          initial="hidden"
-          animate="show"
-          className="mt-9 flex flex-col items-center gap-3 sm:flex-row"
-        >
-          <Button onClick={onCreate} className="px-7 py-3.5 text-base">
-            {t("landing.create")}
-          </Button>
-          <Button variant="ghost" onClick={onJoin} className="px-7 py-3.5 text-base">
-            {t("landing.join")}
-          </Button>
-        </motion.div>
-
-        {/* game preview rail */}
-        <motion.div
-          custom={4}
-          variants={fadeUp}
-          initial="hidden"
-          animate="show"
-          className="mt-14 w-full"
-        >
-          <div className="mb-3 text-xs uppercase tracking-[0.25em] text-faint">
-            {t("landing.nowPlaying")}
-          </div>
-          <div className="flex flex-wrap justify-center gap-3">
-            {GAMES.map((g, i) => (
-              <GlassCard
-                key={g.id}
-                className="sandbox-solid flex w-44 flex-col gap-1 p-4 text-left"
-                whileHover={{ y: -4, rotate: i % 2 ? 0.6 : -0.6 }}
-                transition={{ type: "spring", stiffness: 300, damping: 20 }}
-              >
-                <span className="text-3xl">{g.emoji}</span>
-                <span className="mt-1 font-display text-lg font-semibold text-cloud">
-                  {t(`game.${g.id}.name`)}
-                </span>
-                <span className="text-xs leading-snug text-mist">
-                  {t(`game.${g.id}.tagline`)}
-                </span>
-                <span className="mt-2 text-[0.68rem] text-faint">
-                  {g.minPlayers}–{g.maxPlayers} · {t(`game.${g.id}.duration`)}
-                </span>
-              </GlassCard>
-            ))}
-            {/* Solo physics playground - opens locally, no room needed. */}
-            <GlassCard
-              role="button"
-              tabIndex={0}
-              onClick={onSandbox}
-              onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onSandbox())}
-              className="sandbox-solid flex w-44 cursor-pointer flex-col gap-1 p-4 text-left outline-none ring-1 ring-accent/40 focus-visible:ring-2 focus-visible:ring-accent"
-              whileHover={{ y: -4, rotate: 0.6 }}
-              whileTap={{ scale: 0.97 }}
-              transition={{ type: "spring", stiffness: 300, damping: 20 }}
+          <div className="mt-7 flex max-w-md flex-col gap-3">
+            <Button size="lg" full onClick={() => onCreate()}>
+              {t("landing.create")}
+            </Button>
+            <form
+              className="flex gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (ready) onJoin(code.trim());
+              }}
             >
-              <span className="text-3xl">🧩</span>
-              <span className="mt-1 font-display text-lg font-semibold text-cloud">
-                {t("landing.sandbox")}
-              </span>
-              <span className="text-xs leading-snug text-mist">{t("landing.sandboxTag")}</span>
-              <span className="mt-2 text-[0.68rem] text-accent">{t("landing.sandboxPlay")}</span>
-            </GlassCard>
-
-            <GlassCard className="sandbox-solid flex w-44 flex-col items-center justify-center gap-1 p-4 text-center">
-              <span className="text-2xl">✨</span>
-              <span className="text-sm text-mist">{t("landing.moreSoon")}</span>
-            </GlassCard>
+              <TextField
+                value={code}
+                onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8))}
+                placeholder={t("landing.codePh")}
+                aria-label={t("join.code")}
+                autoCapitalize="characters"
+                autoComplete="off"
+                autoCorrect="off"
+                spellCheck={false}
+                enterKeyHint="go"
+                className={cx("min-h-14 flex-1 border-transparent", code && "font-bold tracking-[0.2em]")}
+              />
+              <Button type="submit" size="lg" variant="secondary" disabled={!ready} className="px-5">
+                {t("join.joinBtn")}
+              </Button>
+            </form>
           </div>
-        </motion.div>
-      </main>
+        </div>
 
-      <footer className="py-6 text-center text-xs text-faint">
-        {t("landing.footer")}
-      </footer>
+        {/* The shelf: every game is a painted pebble. Tap one to open a room with it. */}
+        <section aria-label={t("landing.nowPlaying")}>
+          <ul className="grid grid-cols-3 gap-x-2 gap-y-5 min-[30rem]:grid-cols-4 md:grid-cols-5 lg:grid-cols-4">
+            {GAMES.map((g, i) => (
+              <li key={g.id}>
+                <GamePebble
+                  color={TABLE[g.id]}
+                  cut={i % 3}
+                  order={i}
+                  emoji={g.emoji}
+                  name={t(`game.${g.id}.name`)}
+                  meta={t("game.players", { min: g.minPlayers, max: g.maxPlayers })}
+                  onClick={() => onCreate(g.id)}
+                />
+              </li>
+            ))}
+            <li>
+              <GamePebble
+                color="#ffffff"
+                cut={1}
+                order={GAMES.length}
+                emoji="🧩"
+                name={t("landing.sandbox")}
+                meta={t("landing.sandboxTag")}
+                onClick={onSandbox}
+              />
+            </li>
+          </ul>
+        </section>
+      </main>
     </div>
+  );
+}
+
+function GamePebble({
+  color,
+  cut,
+  order,
+  emoji,
+  name,
+  meta,
+  onClick,
+}: {
+  color: string;
+  cut: number;
+  order: number;
+  emoji: string;
+  name: string;
+  meta: string;
+  onClick: () => void;
+}) {
+  return (
+    <motion.button
+      type="button"
+      onClick={onClick}
+      whileTap={{ scale: 0.95 }}
+      className="group flex w-full flex-col items-center gap-2 rounded-panel text-center"
+    >
+      {/* One entrance: the pebbles are dropped on the table, one after another. */}
+      <motion.span
+        initial={{ y: -36, opacity: 0, rotate: cut * 8 - 8 }}
+        animate={{ y: 0, opacity: 1, rotate: 0 }}
+        transition={{ type: "spring", stiffness: 420, damping: 20, delay: order * 0.035 }}
+        className={cx(
+          "sandbox-solid grid aspect-[1.12] w-[82%] max-w-32 place-items-center text-[clamp(2.2rem,9vw,3.4rem)] leading-none ring-4 ring-paper",
+          ["pebble-a", "pebble-b", "pebble-c"][cut]
+        )}
+        style={{ background: color }}
+      >
+        <span className="transition-transform duration-200 group-hover:scale-115" aria-hidden>{emoji}</span>
+      </motion.span>
+      <span>
+        <span className="block text-balance font-semibold leading-tight">{name}</span>
+        <span className="block text-sm leading-tight text-soft">{meta}</span>
+      </span>
+    </motion.button>
   );
 }

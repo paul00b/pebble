@@ -4,9 +4,9 @@ A free, beautiful website to play party minigames online with friends. Spin up a
 room, share the 4-letter code, and drop straight into a game together - no app,
 no signup.
 
-> Current build: design system, landing page, a fully live multiplayer lobby,
-> full **🇬🇧/🇫🇷 bilingual UI**, and three playable games: **Bomb Party**,
-> **Petit Bac**, and **6 Qui Prend**. See [`plan.md`](./plan.md).
+> 13 games, a live multiplayer lobby and a bilingual UI (French / English).
+> The list of games and the architecture are in [`CLAUDE.md`](./CLAUDE.md), the
+> build log is in [`plan.md`](./plan.md).
 
 ## Stack
 
@@ -54,21 +54,15 @@ npm run dev:client   # Vite dev server on :5173
 
 ## What works today
 
-- Animated frosted-glass UI (aurora background, Clash Display / General Sans)
-- Create a room → shareable 4-letter code + invite link
-- Join via code or a shared `/r/CODE` link
-- Live player list, presence, and in-room chat
-- Host controls: pick the game, start, kick
-- Automatic reconnection (refresh keeps your seat) + host migration
-- **Bomb Party** - type a real word containing the syllable before the fuse
-  blows; persistent bomb, lives, live typing shown to spectators, FR/EN
-  dictionaries (~275k EN / ~323k FR words, accent-insensitive)
-- **Petit Bac** - a letter + categories, race to fill them in, "Stop!" to end
-  the round, automatic scoring (unique = 2, shared = 1), multi-round scoreboard
-- **6 Qui Prend** (6 nimmt!) - secretly pick a card each turn; lay them in four
-  rows; take the 6th and you scoop the bulls. Language-free; private hands
-- **Bilingual UI** (English / French) with an in-app toggle, plus a per-room
-  *game-content* language for Bomb Party's dictionary and Petit Bac's categories
+- Create a room, share the 4-letter code or the `/r/CODE` link, play on phone,
+  tablet or computer
+- 13 games: Bomb Party, Petit Bac, 6 Qui Prend, Codenames, Skyjo, Gartic,
+  Devine 9, Spyfall, Complots, Château Combo, Love Letter, Uno, Exploding Kittens
+- Rules one tap away, in the lobby and during the game, with the host's settings
+- Votes, chat, a shared whiteboard, kick, host migration
+- Refresh or lose the network and you keep your seat; late joiners watch until
+  the next game; idle players don't block the table
+- French and English interface, plus a separate language for the words of each room
 
 ## Tests
 
@@ -78,7 +72,9 @@ The server must be running (`npm run dev`) for the socket tests.
 npm run typecheck     # type-check client + server
 npm run test:engine   # deterministic engine logic (no server needed)
 npm run test:lobby    # live: create/join/chat/start
-npm run test:games    # live: full Bomb Party + Petit Bac rounds
+npm run test:games    # live: full rounds of several games
+npm run test:lifecycle # live: refresh, disconnects, kick, spectators
+npm run test:visual   # real browsers at 6 screen sizes, with screenshots
 ```
 
 ## Next

@@ -1,549 +1,543 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { Avatar, Button, GlassCard } from "@/components/primitives";
-import { Celebration } from "@/components/Celebration";
+import { useEffect, useState, type ReactNode } from "react";
+import { motion } from "framer-motion";
+import { bullHeads, type Player, type RoomState, type SixQuiPrendView, type SixTurnEntry } from "@shared";
+import { Avatar, Button, cx } from "@/components/primitives";
 import { playSound } from "@/lib/sound";
 import { useStore } from "@/lib/store";
 import { useT } from "@/lib/useT";
-import { bullHeads, type Player, type RoomState, type SixQuiPrendView } from "@shared";
+import { Hand, PlayerStrip, Results, StatusBar, useSize } from "./kit";
+import { RoundScores } from "./RoundScores";
 
-/* ── Card sizing presets (responsive - bigger on large screens) ───────────── */
-const TABLE_CARD =
-  "h-[4.25rem] w-[3.05rem] rounded-xl text-lg sm:h-[5.25rem] sm:w-[3.8rem] sm:rounded-2xl sm:text-2xl lg:h-[5.9rem] lg:w-[4.25rem]";
-const HAND_CARD =
-  "h-[5.5rem] w-[3.9rem] rounded-2xl text-2xl sm:h-[6.9rem] sm:w-[4.9rem] sm:text-[1.9rem]";
-const MINI_CARD = "h-9 w-[1.6rem] rounded-md text-[0.65rem] sm:h-10 sm:w-[1.8rem]";
+type View = SixQuiPrendView;
 
-/** Bull-count → card accent. More bulls = hotter. */
-function bullColor(b: number): string {
-  if (b >= 5) return "#fb7185";
-  if (b === 3) return "#fb923c";
-  if (b === 2) return "#fbbf72";
-  return "#9fb2b6";
+const SLOTS = 6;
+const RATIO = 1.42;
+const CHIP = 1.12;
+const sum = (cards: number[]) => cards.reduce((s, c) => s + bullHeads(c), 0);
+
+/** Where the server would put this card right now (-1: lower than every row). */
+function targetRow(rows: number[][], card: number): number {
+  let best = -1;
+  rows.forEach((r, i) => {
+    const tail = r[r.length - 1];
+    if (tail < card && (best < 0 || tail > rows[best][rows[best].length - 1])) best = i;
+  });
+  return best;
 }
 
-function Card({
-  value,
-  faceDown,
-  dim,
-  glow,
-  className = TABLE_CARD,
-}: {
-  value?: number;
-  faceDown?: boolean;
-  dim?: boolean;
-  glow?: boolean;
-  className?: string;
-}) {
-  if (faceDown || value == null) {
-    return (
-      <div
-        className={`relative grid shrink-0 place-items-center ${className}`}
-        style={{
-          background:
-            "repeating-linear-gradient(135deg, #16212a, #16212a 6px, #1f2e39 6px, #1f2e39 12px)",
-          border: "1px solid rgba(110,231,214,0.28)",
-          boxShadow: "inset 0 1px 0 rgba(255,255,255,0.06)",
-        }}
-      >
-        <span className="h-2.5 w-2.5 rounded-full bg-accent/50 shadow-[0_0_10px_rgba(110,231,214,0.6)]" />
-      </div>
-    );
-  }
-  const b = bullHeads(value);
-  const color = bullColor(b);
+/* ── The cards ───────────────────────────────────────────────────────────── */
+
+/** The more heads, the hotter the card. The heads are always drawn too. */
+const FACE: Record<number, string> = {
+  1: "bg-paper text-ink",
+  2: "bg-[#bcdcff] text-ink",
+  3: "bg-[#ffe45e] text-ink",
+  5: "bg-[#c92a3d] text-white",
+  7: "bg-[#5a2a94] text-white",
+};
+
+function BullHead({ size, className }: { size: number; className?: string }) {
   return (
-    <div
-      className={`relative grid shrink-0 place-items-center font-display font-semibold text-cloud ${className}`}
-      style={{
-        background: `linear-gradient(160deg, ${color}33, ${color}14)`,
-        border: `1px solid ${color}66`,
-        opacity: dim ? 0.4 : 1,
-        boxShadow: glow ? `0 0 0 2px ${color}aa, 0 12px 34px -10px ${color}99` : undefined,
-        transition: "opacity .2s",
-      }}
+    <svg viewBox="0 0 24 20" width={size} height={(size * 20) / 24} fill="currentColor" aria-hidden className={cx("shrink-0", className)}>
+      <path d="M8 6.2C4.6 6.2 2.4 4 2.2.6 0 5 1.6 9.4 6 9.8l1.6 6.4C8.3 18.6 10 20 12 20s3.7-1.4 4.4-3.8L18 9.8c4.4-.4 6-4.8 3.8-9.2C21.6 4 19.4 6.2 16 6.2c-1.3-.6-2.6-.9-4-.9s-2.7.3-4 .9z" />
+    </svg>
+  );
+}
+
+/** `visible`: px of the card that show when the next one overlaps it.
+ *  `chip`: just the number, for the small cards waiting to be placed. */
+function Card({ value, width, visible, chip }: { value: number; width: number; visible?: number; chip?: boolean }) {
+  const covered = visible != null && visible < width;
+  const room = covered ? visible : width;
+  const digits = String(value).length;
+  const size = Math.min(width * (digits > 2 ? 0.44 : 0.56), (room - 5) / (digits * 0.6));
+  const heads = bullHeads(value);
+  const icon = Math.min(room / 3.7, width * 0.23);
+  return (
+    <span
+      className={cx(
+        "flex flex-col overflow-hidden rounded-card shadow-[0_0_0_1px_rgb(20_32_58/.2),0_3px_0_0_rgb(20_32_58/.24)]",
+        FACE[heads],
+        covered ? "items-start" : "items-center",
+        chip ? "justify-center" : "justify-between"
+      )}
+      style={{ width, height: width * (chip ? CHIP : RATIO), padding: chip ? 0 : `${width * 0.09}px ${covered ? 3 : 0}px ${width * 0.1}px` }}
     >
-      {value}
       <span
-        className="absolute -top-1.5 -right-1.5 rounded-full bg-ink-800 px-1 text-[0.6rem] sm:text-[0.7rem]"
-        style={{ color }}
+        className={cx("leading-none tabular-nums", size >= 20 ? "font-display" : "font-extrabold tracking-tighter")}
+        style={{ fontSize: Math.max(13, size) }}
       >
-        {b}🐂
+        {value}
       </span>
+      {!chip && (
+        <span className={cx("flex flex-wrap gap-px", !covered && "justify-center")} style={{ width: icon * 3 + 3 }}>
+          {Array.from({ length: heads }, (_, i) => <BullHead key={i} size={icon} />)}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/* ── Replay ──────────────────────────────────────────────────────────────────
+   The server resolves a whole turn at once. We show it card by card, starting
+   from `lastStartRows` (a taken row is gone from the final `rows`).           */
+
+const FIRST_MS = 900; // read the revealed cards before the first one moves
+const STEP_MS = 620;
+const TAKE_MS = 1350; // the 6th card lands, then the row leaves
+const HOLD_MS = 1000; // look at the final table
+
+function useReplay(game: View) {
+  const key = JSON.stringify(game.lastStartRows ?? null);
+  const entries = game.lastTurn ?? [];
+  const sig = `${key}|${entries.length}`;
+  // What's there on arrival (refresh, reconnect) has already been seen.
+  const [pos, setPos] = useState({ key, done: entries.length, taking: false });
+  const [seen, setSeen] = useState(sig);
+  const { done, taking } = pos.key === key ? pos : { done: 0, taking: false };
+  const next: SixTurnEntry | undefined = entries[done];
+
+  useEffect(() => {
+    if (!next) {
+      const id = window.setTimeout(() => setSeen(sig), HOLD_MS);
+      return () => clearTimeout(id);
+    }
+    const id = window.setTimeout(
+      () => {
+        if (next.tookRow && !taking) {
+          playSound("scoop");
+          setPos({ key, done, taking: true });
+        } else {
+          playSound("place");
+          setPos({ key, done: done + 1, taking: false });
+        }
+      },
+      taking ? TAKE_MS : done === 0 ? FIRST_MS : STEP_MS
+    );
+    return () => clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sig, done, taking]);
+
+  const rows = (game.lastStartRows ?? game.rows).map((r) => [...r]);
+  for (const e of entries.slice(0, done)) rows[e.rowIndex] = e.tookRow ? [e.card] : [...rows[e.rowIndex], e.card];
+  const placed = new Set(entries.slice(0, done).map((e) => e.card));
+  // A 6th card is seen landing on the last slot before its row is taken.
+  if (taking && next && rows[next.rowIndex].length === SLOTS - 1) {
+    rows[next.rowIndex].push(next.card);
+    placed.add(next.card);
+  }
+
+  return {
+    rows,
+    placed,
+    taking: taking ? next : undefined,
+    last: entries[done - 1] as SixTurnEntry | undefined,
+    /** Still showing the last turn: nobody picks yet. */
+    busy: entries.length > 0 && seen !== sig,
+    /** Heads this player will get from cards that haven't moved yet. */
+    pending: (id: string) => entries.slice(done).reduce((s, e) => s + (e.playerId === id ? e.gained : 0), 0),
+  };
+}
+
+/* ── The table ───────────────────────────────────────────────────────────── */
+
+const FLY = { type: "spring", stiffness: 260, damping: 28 } as const;
+
+function Table({
+  rows,
+  preview,
+  taking,
+  taker,
+  onTake,
+}: {
+  rows: number[][];
+  /** The card you're holding over the table. */
+  preview: number | null;
+  taking?: SixTurnEntry;
+  taker?: Player;
+  /** Set when you must take a row. */
+  onTake?: (row: number) => void;
+}) {
+  const t = useT();
+  const { ref, width, height } = useSize<HTMLDivElement>();
+  const gap = width > 600 ? 8 : 4;
+  const pad = 5;
+  const total = width > 600 ? 84 : 46;
+  const w = Math.floor(
+    Math.max(28, Math.min((width - 2 * pad - total - SLOTS * gap) / SLOTS, ((height - 3 * gap - 6) / 4 - 2 * pad) / RATIO, 118))
+  );
+  // Tall phones: width is the limit, so let the rows breathe instead.
+  const rowGap = Math.max(gap, Math.min(16, (height - 4 * (w * RATIO + 2 * pad) - 6) / 3));
+  const target = preview == null ? -1 : targetRow(rows, preview);
+
+  return (
+    <div ref={ref} className="relative min-h-52 flex-1">
+      {width > 0 && (
+        <div className="absolute inset-0 flex flex-col items-center justify-center" style={{ gap: rowGap }}>
+          {rows.map((row, i) => {
+            const heads = sum(row);
+            const taken = taking?.rowIndex === i;
+            const ghost = target === i ? row.length : -1;
+            const label = t(heads === 1 ? "sixqp.head" : "sixqp.heads", { n: heads });
+            const Tag = onTake ? "button" : "div";
+            return (
+              <Tag
+                key={i}
+                {...(onTake
+                  ? { type: "button" as const, onClick: () => onTake(i), "aria-label": t("sixqp.takeRow", { heads: label }) }
+                  : { role: "group", "aria-label": t("sixqp.row", { n: i + 1, heads: label }) })}
+                className={cx(
+                  "flex items-center rounded-control transition-colors",
+                  onTake
+                    ? "bg-paper outline-3 -outline-offset-3 outline-ink hover:bg-paper/80"
+                    : taken
+                      ? "bg-bad"
+                      : ghost >= 0
+                        ? "bg-paper/80"
+                        : "bg-paper/40"
+                )}
+                style={{ gap, padding: pad }}
+              >
+                {Array.from({ length: SLOTS }, (_, k) => {
+                  const card = row[k];
+                  const danger = k === SLOTS - 1;
+                  return (
+                    <span key={k} className="relative block" style={{ width: w, height: w * RATIO }}>
+                      {card == null && k !== ghost && (
+                        <span
+                          className={cx(
+                            "grid h-full place-items-center rounded-card border-2 border-dashed text-sm font-bold",
+                            danger ? "border-bad bg-bad/10" : "border-ink/20"
+                          )}
+                        >
+                          {danger && t("sixqp.sixth")}
+                        </span>
+                      )}
+                      {k === ghost && preview != null && (
+                        <span className={cx("block h-full rounded-card outline-3", danger ? "outline-bad" : "outline-ink")}>
+                          <span className="block opacity-60"><Card value={preview} width={w} /></span>
+                        </span>
+                      )}
+                      {card != null && (
+                        <motion.span layoutId={`six-${card}`} transition={FLY} className="relative z-10 block">
+                          <motion.span
+                            className="block"
+                            initial={false}
+                            animate={taken && card !== taking.card ? { y: -w * 1.2, opacity: 0, scale: 0.6 } : { y: 0, opacity: 1, scale: 1 }}
+                            transition={{ delay: taken ? 0.5 + k * 0.08 : 0, duration: taken ? 0.3 : 0 }}
+                          >
+                            <Card value={card} width={w} />
+                          </motion.span>
+                        </motion.span>
+                      )}
+                    </span>
+                  );
+                })}
+                {/* What the row costs, or who is paying for it right now. */}
+                <span
+                  className={cx(
+                    "flex flex-col items-center justify-center gap-0.5 self-stretch rounded-card font-bold leading-none tabular-nums",
+                    onTake && "bg-ink text-paper",
+                    taken && "text-white"
+                  )}
+                  style={{ width: total }}
+                >
+                  {taken && taker ? (
+                    <>
+                      <Avatar emoji={taker.avatar} color={taker.color} size={24} />
+                      <span className="mt-1 text-lg">+{taking.gained}</span>
+                    </>
+                  ) : (
+                    <>
+                      <span className="text-xl">{ghost === SLOTS - 1 || onTake ? `+${heads}` : heads}</span>
+                      <BullHead size={18} />
+                    </>
+                  )}
+                </span>
+              </Tag>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
 
-/* ── Resolution animation ──────────────────────────────────────────────────
-   The server resolves a whole turn atomically: every chosen card lands on its
-   row (and rows may be scooped) in one snapshot. To make it feel like cards
-   being dealt onto the table, we replay `lastTurn` step-by-step on the client,
-   starting from `lastStartRows` (the pre-turn snapshot - scoops destroy the
-   pre-scoop content, so the final `rows` alone can't be rewound).            */
-
-const DROP_MS = 380; // a card falling onto its row
-const GAP_MS = 230; // pause between two placements
-const SCOOP_MS = 720; // a full row gathering into the player
-const BANNER_MS = 1900; // "X scoops N 🐂" stays up
-const END_HOLD_MS = 850; // let the final card settle before the scoreboard appears
-
-interface Banner {
-  playerId: string;
-  gained: number;
-  key: number;
+/** Everything revealed this turn, lowest first. Cards leave from here. */
+function Tray({
+  cards,
+  players,
+  placed,
+  current,
+}: {
+  cards: { playerId: string; card: number }[];
+  players: Record<string, Player>;
+  placed: Set<number>;
+  current?: number | null;
+}) {
+  const t = useT();
+  const { ref, width } = useSize<HTMLUListElement>();
+  const w = Math.min(width > 600 ? 52 : 34, Math.floor(width / Math.max(1, cards.length)) - 4);
+  return (
+    <ul ref={ref} aria-label={t("sixqp.revealed")} className="flex w-full items-start justify-center gap-1">
+      {width > 0 &&
+        cards.map(({ playerId, card }) => {
+          const p = players[playerId];
+          return (
+            <li key={card} className="relative" style={{ width: w, height: w * CHIP + 18 }}>
+              {placed.has(card) ? (
+                <span className="block rounded-card border-2 border-dashed border-ink/25" style={{ height: w * CHIP }} />
+              ) : (
+                <motion.span
+                  layoutId={`six-${card}`}
+                  transition={FLY}
+                  className={cx("relative z-10 block rounded-card", card === current && "outline-3 outline-ink")}
+                >
+                  <Card value={card} width={w} chip />
+                </motion.span>
+              )}
+              {p && (
+                <span className="absolute bottom-0 left-1/2 z-20 -translate-x-1/2 leading-none">
+                  <Avatar emoji={p.avatar} color={p.color} size={20} />
+                </span>
+              )}
+            </li>
+          );
+        })}
+    </ul>
+  );
 }
 
-function useResolution(game: SixQuiPrendView) {
-  const reduce = useReducedMotion();
-  const baseKey = JSON.stringify(game.lastStartRows ?? null);
-  const sig = `${game.turn}|${game.lastTurn?.length ?? 0}|${baseKey}`;
-  const hasResolution = !!game.lastStartRows && (game.lastTurn?.length ?? 0) > 0;
-
-  const [rows, setRows] = useState<number[][]>(() => game.rows.map((r) => [...r]));
-  const [scoopRow, setScoopRow] = useState<number | null>(null);
-  const [banner, setBanner] = useState<Banner | null>(null);
-  const [animating, setAnimating] = useState(false);
-  // Signature of the resolution we've fully replayed. Seeded with the mount value
-  // so a refresh/reconnect doesn't replay a stale `lastTurn`.
-  const [shownSig, setShownSig] = useState(sig);
-
-  const gameRef = useRef(game);
-  gameRef.current = game;
-
-  // Treat whatever resolution exists on first mount as already shown (avoids
-  // replaying a stale `lastTurn` after a refresh/reconnect).
-  const ctl = useRef({
-    baseKey,
-    done: game.lastTurn?.length ?? 0,
-    rows: game.rows.map((r) => [...r]),
-    timers: [] as number[],
-  });
-
-  useEffect(() => {
-    const g = gameRef.current;
-    const c = ctl.current;
-    const entries = g.lastTurn ?? [];
-    const clearTimers = () => {
-      c.timers.forEach((t) => clearTimeout(t));
-      c.timers = [];
-    };
-
-    // No resolution in flight → mirror the authoritative table.
-    if (!g.lastStartRows || entries.length === 0) {
-      clearTimers();
-      c.baseKey = baseKey;
-      c.done = 0;
-      c.rows = g.rows.map((r) => [...r]);
-      setRows(c.rows.map((r) => [...r]));
-      setScoopRow(null);
-      setAnimating(false);
-      setShownSig(sig);
-      return;
-    }
-
-    // A brand-new resolution → rewind the displayed table to the pre-turn state.
-    if (baseKey !== c.baseKey) {
-      clearTimers();
-      c.baseKey = baseKey;
-      c.done = 0;
-      c.rows = g.lastStartRows.map((r) => [...r]);
-      setRows(c.rows.map((r) => [...r]));
-      setScoopRow(null);
-    }
-
-    if (c.done >= entries.length) {
-      setShownSig(sig);
-      return;
-    }
-
-    // Reduced motion: jump straight to the final table.
-    if (reduce) {
-      c.rows = g.rows.map((r) => [...r]);
-      c.done = entries.length;
-      setRows(c.rows.map((r) => [...r]));
-      setAnimating(false);
-      setShownSig(sig);
-      return;
-    }
-
-    setAnimating(true);
-    const step = () => {
-      const cur = ctl.current;
-      const list = gameRef.current.lastTurn ?? [];
-      if (cur.done >= list.length) {
-        setAnimating(false);
-        // Hold the final frame briefly so the last drop/scoop is seen before the
-        // game-over scoreboard swaps in (no-op mid-game - the board just waits).
-        cur.timers.push(window.setTimeout(() => setShownSig(sig), END_HOLD_MS));
-        return;
-      }
-      const e = list[cur.done];
-      cur.done += 1;
-      const bkey = cur.done;
-      if (e.tookRow) {
-        // The cards on that row gather into the scooping player.
-        setScoopRow(e.rowIndex);
-        setBanner({ playerId: e.playerId, gained: e.gained, key: bkey });
-        playSound("scoop");
-        cur.timers.push(
-          window.setTimeout(() => {
-            cur.rows[e.rowIndex] = [e.card];
-            setRows(cur.rows.map((r) => [...r]));
-            setScoopRow(null);
-            cur.timers.push(
-              window.setTimeout(
-                () => setBanner((b) => (b && b.key === bkey ? null : b)),
-                BANNER_MS
-              )
+function MyHand({ cards, held, onPick }: { cards: number[]; held: number | null; onPick?: (card: number) => void }) {
+  const t = useT();
+  const { ref, width } = useSize<HTMLDivElement>();
+  const w = Math.round(Math.max(window.innerHeight > 760 ? 56 : 48, Math.min(width / 8.5, 88)));
+  const visible = cards.length > 1 ? Math.min(w, (width - w) / (cards.length - 1)) : w;
+  return (
+    // Same height from the first card to the last, so the table never jumps.
+    <div ref={ref} className="shrink-0" style={{ height: w * RATIO + 16 }}>
+      {width > 0 && (
+        <Hand cardWidth={w} minVisible={24}>
+          {cards.map((c, i) => {
+            const heads = bullHeads(c);
+            return (
+              <motion.button
+                key={c}
+                type="button"
+                layoutId={`six-${c}`}
+                aria-pressed={c === held}
+                aria-label={t("sixqp.card", { card: c, heads: t(heads === 1 ? "sixqp.head" : "sixqp.heads", { n: heads }) })}
+                disabled={!onPick}
+                onClick={() => onPick?.(c)}
+                transition={FLY}
+                // A lifted card never hides the number of the next one.
+                style={{ zIndex: i }}
+                className="relative block"
+              >
+                <span
+                  className={cx(
+                    "block rounded-card transition-transform duration-150",
+                    c === held && "-translate-y-2.5 outline-3 outline-ink"
+                  )}
+                >
+                  <Card value={c} width={w} visible={i === cards.length - 1 ? undefined : visible} />
+                </span>
+              </motion.button>
             );
-            cur.timers.push(window.setTimeout(step, GAP_MS));
-          }, SCOOP_MS)
-        );
-      } else {
-        cur.rows[e.rowIndex] = [...cur.rows[e.rowIndex], e.card];
-        setRows(cur.rows.map((r) => [...r]));
-        playSound("place");
-        cur.timers.push(window.setTimeout(step, DROP_MS + GAP_MS));
-      }
-    };
-    step();
-    return clearTimers;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sig]);
-
-  // The current authoritative resolution has been fully replayed. Reduced-motion
-  // users and turns with nothing to animate are "finished" immediately.
-  const finished = !hasResolution || !!reduce || shownSig === sig;
-
-  return { rows, scoopRow, banner, animating, finished };
+          })}
+        </Hand>
+      )}
+    </div>
+  );
 }
+
+/* ── The screen ──────────────────────────────────────────────────────────── */
 
 export function SixQuiPrend({ room }: { room: RoomState }) {
   const t = useT();
-  const game = room.game as SixQuiPrendView;
+  const game = room.game as View;
   const youId = useStore((s) => s.youId);
   const gameAction = useStore((s) => s.gameAction);
-  const players = useMemo(
-    () => Object.fromEntries(room.players.map((p) => [p.id, p])) as Record<string, Player>,
-    [room.players]
-  );
+  const players = Object.fromEntries(room.players.map((p) => [p.id, p])) as Record<string, Player>;
+  const replay = useReplay(game);
 
-  const { rows, scoopRow, banner, animating, finished } = useResolution(game);
+  // The card you're considering. Nothing is sent until you confirm.
+  const [picked, setPicked] = useState<number | null>(null);
+  const turnKey = `${game.match.round}-${game.turn}-${game.phase}`;
+  useEffect(() => setPicked(null), [turnKey]);
 
-  // Once the game ends, let the final cards finish landing/scooping before we
-  // swap in the scoreboard - otherwise the last animation is never seen.
-  if (game.over && finished) return <SixResults game={game} players={players} youId={youId} t={t} />;
+  const heads = (n: number) => t(n === 1 ? "sixqp.head" : "sixqp.heads", { n });
+  const name = (id?: string | null) => players[id ?? ""]?.name ?? "…";
+  const say = (key: string, id: string, params: Record<string, string | number>) =>
+    t(id === youId ? `${key}You` : key, { name: name(id), ...params });
 
-  const myTakeRow = game.phase === "takeRow" && game.pendingPlayerId === youId;
-  const otherTakeRow = game.phase === "takeRow" && game.pendingPlayerId !== youId;
-  const canTakeRow = myTakeRow && !animating;
-  const pendingName = players[game.pendingPlayerId ?? ""]?.name ?? "…";
+  const timer =
+    !replay.busy && game.deadline ? { start: game.deadline - (game.duration ?? 0), deadline: game.deadline } : undefined;
 
-  const myChosen = game.youChoseCard ?? null;
-  const canUnchoose = game.phase === "choosing" && myChosen != null;
-  const selectable = game.phase === "choosing" && myChosen == null && !animating;
-  const handCards = game.hand.filter((c) => c !== myChosen);
+  if (game.phase === "done" && !replay.busy) {
+    if (game.over) return <Final room={room} game={game} players={players} />;
+    return (
+      <RoundScores
+        room={room}
+        title={t("sixqp.roundOver", { n: game.match.round })}
+        target={t("sixqp.target", { n: game.match.scoreTarget })}
+        timer={timer}
+        rows={game.players
+          .filter((p) => players[p.id])
+          .map((p) => ({ player: players[p.id], round: p.bulls, total: game.match.totals[p.id] ?? 0 }))}
+      />
+    );
+  }
 
-  const status = animating
-    ? t("sixqp.resolving")
-    : myTakeRow
-      ? t("sixqp.chooseRow")
-      : otherTakeRow
-        ? t("sixqp.waitingChooseRow", { name: pendingName })
-        : myChosen != null
-          ? t("sixqp.locked")
-          : t("sixqp.chooseCard");
+  const seated = game.players.some((p) => p.id === youId);
+  const choosing = game.phase === "choosing" && !replay.busy;
+  const locked = game.youChoseCard ?? null;
+  const held = choosing ? (picked ?? locked) : null;
+  const considering = held != null && held !== locked;
+  const mustTake = game.phase === "takeRow" && !replay.busy && game.pendingPlayerId === youId;
+  const mine = mustTake || (choosing && seated && (locked == null || considering));
+  const missing = game.players.filter((p) => !p.hasChosen && p.id !== youId);
+
+  /* One sentence for what's going on, one more for what's good to know. */
+  let main: string;
+  let more: string | null = null;
+  if (replay.busy) {
+    const { taking, last } = replay;
+    const taken = taking ?? (last?.tookRow ? last : undefined);
+    main = taken
+      ? say("sixqp.scoops", taken.playerId, { heads: heads(taken.gained) })
+      : last
+        ? say("sixqp.placed", last.playerId, { card: last.card })
+        : t("sixqp.reveal");
+  } else if (game.phase === "takeRow") {
+    main = t(mustTake ? "sixqp.chooseRow" : "sixqp.waitRow", { name: name(game.pendingPlayerId), card: game.pendingCard ?? "" });
+    if (mustTake) more = t("sixqp.chooseRowAuto");
+  } else if (considering) {
+    const row = game.rows[targetRow(game.rows, held)];
+    main = !row
+      ? t("sixqp.previewLow", { card: held })
+      : row.length === SLOTS - 1
+        ? t("sixqp.previewSixth", { card: held, heads: heads(sum(row)) })
+        : t("sixqp.previewAfter", { card: held, tail: row[row.length - 1] });
+  } else if (locked != null && missing.length > 0) {
+    const key = missing.length === 1 ? "sixqp.waitOne" : missing.length === 2 ? "sixqp.waitTwo" : "sixqp.waitMany";
+    main = t(key, { name: name(missing[0].id), n: missing.length - 1 });
+  } else {
+    main = t(seated ? "sixqp.pick" : "sixqp.watch");
+    const paid = (game.lastTurn ?? []).filter((e) => e.gained > 0);
+    if (timer && seated) more = t("sixqp.auto");
+    else if (paid.length)
+      more = t("sixqp.lastTurn", {
+        list: paid.map((e) => `${e.playerId === youId ? t("common.youCap") : name(e.playerId)} +${e.gained}`).join(", "),
+      });
+  }
+
+  const showTray = !!game.turnCards && (replay.busy || game.phase === "takeRow");
+  const activeId = replay.busy
+    ? (replay.taking ?? replay.last)?.playerId
+    : game.phase === "takeRow"
+      ? game.pendingPlayerId
+      : null;
+
+  let action: ReactNode = null;
+  if (showTray)
+    action = (
+      <Tray
+        cards={game.turnCards!}
+        players={players}
+        placed={replay.placed}
+        current={replay.busy ? replay.taking?.card : game.pendingCard}
+      />
+    );
+  else if (choosing && seated)
+    action = considering ? (
+      <Button full className="max-w-md" onClick={() => gameAction({ type: "choose", card: held })}>
+        {t(locked != null ? "sixqp.playInstead" : "sixqp.play", { card: held })}
+      </Button>
+    ) : locked != null ? (
+      <div className="flex items-center gap-3">
+        <span className="font-semibold">{t("sixqp.locked", { card: locked })}</span>
+        <Button variant="secondary" onClick={() => gameAction({ type: "unchoose" })}>{t("sixqp.takeBack")}</Button>
+      </div>
+    ) : (
+      <p className="text-center">{t("sixqp.hint")}</p>
+    );
 
   return (
-    <div className="flex flex-1 flex-col gap-4 pb-6 sm:gap-5">
-      {/* status line */}
-      <div className="flex items-center justify-between gap-3">
-        <div className="text-sm text-faint sm:text-base">
-          {t("sixqp.round", { round: game.turn })} / {game.totalTurns}
-        </div>
-        <motion.div
-          key={status}
-          initial={{ opacity: 0, y: -4 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="text-sm font-medium sm:text-base"
-          style={{ color: myTakeRow ? "#fb7185" : "var(--color-mist)" }}
-        >
-          {status}
-        </motion.div>
+    <div className="flex flex-1 flex-col short:grid short:grid-cols-[21.5rem_minmax(0,1fr)] short:grid-rows-[auto_auto_minmax(0,1fr)_auto] short:gap-x-3">
+      <div className="shrink-0 short:col-span-2">
+        <StatusBar mine={mine} timer={timer} aside={mustTake ? undefined : t("sixqp.turn", { n: game.turn, total: game.totalTurns })}>
+          <span className="flex min-h-10 flex-col justify-center">
+            <span>{main}</span>
+            {more && <span className="text-sm font-normal">{more}</span>}
+          </span>
+        </StatusBar>
       </div>
-
-      {/* the table - four rows */}
-      <div className="relative rounded-[var(--radius-pebble)] border border-white/8 bg-white/[0.03] p-3 sm:p-4">
-        <div className="mb-2 text-xs uppercase tracking-[0.2em] text-faint">{t("sixqp.table")}</div>
-        <div className="flex flex-col gap-2 sm:gap-3">
-          {rows.map((row, i) => {
-            const scooping = scoopRow === i;
-            return (
-              <motion.button
-                key={i}
-                disabled={!canTakeRow}
-                onClick={() => canTakeRow && gameAction({ type: "takeRow", rowIndex: i })}
-                whileHover={canTakeRow ? { scale: 1.01 } : undefined}
-                animate={
-                  scooping
-                    ? { boxShadow: "0 0 0 2px rgba(251,113,133,0.8)", backgroundColor: "rgba(251,113,133,0.10)" }
-                    : { boxShadow: "0 0 0 0px rgba(251,113,133,0)" }
-                }
-                className={`flex items-center gap-1.5 rounded-2xl border p-2 transition sm:gap-2.5 sm:p-2.5 ${
-                  canTakeRow
-                    ? "cursor-pointer border-accent/50 bg-accent/5 hover:bg-accent/10"
-                    : "border-white/8 bg-white/5"
-                }`}
-              >
-                <AnimatePresence initial={false} mode="popLayout">
-                  {row.map((c) => (
-                    <motion.div
-                      key={c}
-                      layout
-                      initial={{ y: -54, opacity: 0, rotateZ: -8 }}
-                      animate={{ y: 0, opacity: 1, rotateZ: 0 }}
-                      exit={{ y: 64, opacity: 0, scale: 0.7 }}
-                      transition={{ type: "spring", stiffness: 380, damping: 26 }}
-                    >
-                      <Card value={c} className={TABLE_CARD} />
-                    </motion.div>
-                  ))}
-                </AnimatePresence>
-                {Array.from({ length: Math.max(0, 5 - row.length) }).map((_, k) => (
-                  <div
-                    key={`e${k}`}
-                    className={`shrink-0 rounded-xl border border-dashed border-white/10 ${TABLE_CARD}`}
-                  />
-                ))}
-                <span className="ml-auto pr-1 text-xs text-faint sm:text-sm">{row.length}/5</span>
-              </motion.button>
-            );
-          })}
-        </div>
-
-        {/* scoop banner - floats over the table */}
-        <AnimatePresence>
-          {banner && (
-            <motion.div
-              key={banner.key}
-              initial={{ opacity: 0, scale: 0.8, y: 10 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.9, y: -8 }}
-              transition={{ type: "spring", stiffness: 280, damping: 20 }}
-              className="pointer-events-none absolute inset-x-0 top-1/2 z-10 flex -translate-y-1/2 justify-center"
-            >
-              <div className="glass-strong flex items-center gap-2 rounded-full px-4 py-2 text-sm font-medium text-cloud shadow-xl sm:text-base">
-                {players[banner.playerId] && (
-                  <Avatar
-                    emoji={players[banner.playerId].avatar}
-                    color={players[banner.playerId].color}
-                    size={26}
-                  />
-                )}
-                <span className="text-rose-200">
-                  {t("sixqp.scooped", {
-                    name: players[banner.playerId]?.name ?? "-",
-                    n: banner.gained,
-                  })}
-                </span>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </div>
-
-      {/* players around the table */}
-      <div>
-        <div className="mb-1.5 text-xs uppercase tracking-[0.2em] text-faint">{t("sixqp.players")}</div>
-        <div className="flex flex-wrap gap-2">
-          {game.players.map((p) => {
-            const info = players[p.id];
-            const isYou = p.id === youId;
-            return (
-              <div
-                key={p.id}
-                className={`glass flex items-center gap-2 rounded-2xl px-3 py-2 ${
-                  isYou ? "ring-1 ring-accent/40" : ""
-                }`}
-              >
-                {info && <Avatar emoji={info.avatar} color={info.color} size={30} ring={isYou} />}
-                <div className="flex flex-col leading-tight">
-                  <span className="text-sm text-cloud">{info?.name}</span>
-                  <span className="text-xs text-faint">{p.bulls} 🐂</span>
-                </div>
-                <AnimatePresence>
-                  {p.hasChosen && game.phase === "choosing" && (
-                    <motion.div
-                      initial={{ scale: 0.3, y: -14, opacity: 0, rotateZ: -12 }}
-                      animate={{ scale: 1, y: 0, opacity: 1, rotateZ: 0 }}
-                      exit={{ scale: 0.3, opacity: 0 }}
-                      transition={{ type: "spring", stiffness: 360, damping: 22 }}
-                      className="ml-0.5"
-                    >
-                      {/* your own pick reads face-up; everyone else is hidden */}
-                      <Card value={isYou ? myChosen ?? undefined : undefined} faceDown={!isYou} className={MINI_CARD} />
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* my play zone + hand */}
-      <div className="mt-auto flex flex-col gap-3">
-        <AnimatePresence>
-          {myChosen != null && (
-            <motion.div
-              initial={{ opacity: 0, height: 0 }}
-              animate={{ opacity: 1, height: "auto" }}
-              exit={{ opacity: 0, height: 0 }}
-              className="flex flex-col items-center gap-1.5 overflow-visible"
-            >
-              <motion.button
-                layoutId={`six-card-${myChosen}`}
-                onClick={() => canUnchoose && gameAction({ type: "unchoose" })}
-                whileHover={canUnchoose ? { y: -4 } : undefined}
-                whileTap={canUnchoose ? { scale: 0.95 } : undefined}
-                className={canUnchoose ? "cursor-pointer" : "cursor-default"}
-                transition={{ type: "spring", stiffness: 380, damping: 28 }}
-              >
-                <Card value={myChosen} className={HAND_CARD} glow />
-              </motion.button>
-              <span className="text-xs text-faint">
-                {canUnchoose ? t("sixqp.takeBack") : t("sixqp.locked")}
+      <PlayerStrip
+        className="short:col-start-2 short:!mx-0 short:!px-0"
+        seats={game.players
+          .filter((p) => players[p.id])
+          .map((p) => ({
+            player: players[p.id],
+            active: p.id === activeId,
+            value: (
+              <span className="inline-flex items-center gap-1 font-bold">
+                {/* `totals` already holds this round once it's done. */}
+                {(game.match.totals[p.id] ?? 0) + (game.phase === "done" ? 0 : p.bulls) - replay.pending(p.id)}
+                <BullHead size={14} />
               </span>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        <div>
-          <div className="mb-1.5 text-xs uppercase tracking-[0.2em] text-faint">{t("sixqp.yourHand")}</div>
-          <div className="flex flex-wrap gap-2 sm:gap-2.5">
-            <AnimatePresence mode="popLayout">
-              {handCards.map((c) => (
-                <motion.button
-                  key={c}
-                  layoutId={`six-card-${c}`}
-                  layout
-                  disabled={!selectable}
-                  onClick={() => selectable && gameAction({ type: "choose", card: c })}
-                  whileHover={selectable ? { y: -8 } : undefined}
-                  whileTap={selectable ? { scale: 0.95 } : undefined}
-                  exit={{ opacity: 0, scale: 0.8 }}
-                  transition={{ type: "spring", stiffness: 380, damping: 28 }}
-                  className={selectable ? "cursor-pointer" : "cursor-default"}
-                >
-                  <Card value={c} className={HAND_CARD} dim={!selectable && myChosen != null} />
-                </motion.button>
-              ))}
-            </AnimatePresence>
-            {handCards.length === 0 && myChosen == null && (
-              <span className="text-sm text-faint">-</span>
-            )}
-          </div>
-        </div>
+            ),
+            note: choosing && p.hasChosen ? t("sixqp.hasPlayed") : null,
+          }))}
+      />
+      <div className="flex min-h-0 flex-1 flex-col short:col-start-1 short:row-span-3 short:row-start-2">
+        <Table
+          rows={replay.busy ? replay.rows : game.rows}
+          preview={held}
+          taking={replay.taking}
+          taker={players[replay.taking?.playerId ?? ""]}
+          onTake={mustTake ? (rowIndex) => gameAction({ type: "takeRow", rowIndex }) : undefined}
+        />
       </div>
+      <div className="mt-1.5 grid h-15 shrink-0 place-items-center sm:h-22 short:h-auto">{action}</div>
+      {seated && (
+        <MyHand cards={game.hand} held={held} onPick={choosing ? setPicked : undefined} />
+      )}
     </div>
   );
 }
 
-function SixResults({
-  game,
-  players,
-  youId,
-  t,
-}: {
-  game: SixQuiPrendView;
-  players: Record<string, Player>;
-  youId: string | null;
-  t: (key: string, params?: Record<string, string | number>) => string;
-}) {
-  const room = useStore((s) => s.room);
-  const toLobby = useStore((s) => s.toLobby);
-  const retry = useStore((s) => s.retry);
-  const isHost = room?.hostId === youId;
-  const rows = [...game.players].sort((a, b) => a.bulls - b.bulls);
-  const maxBulls = Math.max(1, ...rows.map((r) => r.bulls));
-
+function Final({ room, game, players }: { room: RoomState; game: View; players: Record<string, Player> }) {
+  const t = useT();
+  const youId = useStore((s) => s.youId);
+  const { totals, round } = game.match;
+  const winners = game.winnerIds ?? [];
+  const names = winners.map((id) => (id === youId ? t("common.youCap") : players[id]?.name ?? "…"));
   return (
-    <div className="grid flex-1 place-items-center">
-      <Celebration />
-      <GlassCard
-        strong
-        className="w-full max-w-md p-7 text-center"
-        initial={{ opacity: 0, scale: 0.92, y: 20 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        transition={{ type: "spring", stiffness: 200, damping: 20 }}
-      >
-        <motion.div
-          className="text-6xl"
-          initial={{ scale: 0, rotate: -30 }}
-          animate={{ scale: 1, rotate: 0 }}
-          transition={{ type: "spring", stiffness: 240, damping: 14, delay: 0.15 }}
-        >
-          🏆
-        </motion.div>
-        <div className="mt-2 font-display text-2xl font-semibold text-cloud sm:text-3xl">
-          {t("sixqp.finalScores")}
-        </div>
-        <div className="mt-1 text-xs text-faint sm:text-sm">{t("sixqp.lowestWins")}</div>
-        <ul className="mt-5 flex flex-col gap-2 text-left">
-          {rows.map((r, i) => {
-            const p = players[r.id];
-            const pct = Math.round((r.bulls / maxBulls) * 100);
-            return (
-              <motion.li
-                key={r.id}
-                initial={{ opacity: 0, x: -16 }}
-                animate={{ opacity: 1, x: 0 }}
-                transition={{ delay: 0.3 + i * 0.12, type: "spring", stiffness: 220, damping: 22 }}
-                className={`relative overflow-hidden rounded-xl px-3 py-2.5 ${
-                  i === 0 ? "bg-accent/15" : "bg-white/5"
-                }`}
-              >
-                {/* bull-count bar */}
-                <motion.div
-                  className="absolute inset-y-0 left-0 -z-0"
-                  style={{ background: i === 0 ? "rgba(110,231,214,0.12)" : "rgba(251,113,133,0.10)" }}
-                  initial={{ width: 0 }}
-                  animate={{ width: `${pct}%` }}
-                  transition={{ delay: 0.4 + i * 0.12, duration: 0.7, ease: "easeOut" }}
-                />
-                <div className="relative flex items-center gap-2.5">
-                  <span className="w-5 text-center text-sm text-faint">
-                    {i === 0 ? "👑" : i + 1}
-                  </span>
-                  {p && <Avatar emoji={p.avatar} color={p.color} size={30} ring={i === 0} />}
-                  <span
-                    className={`flex-1 truncate text-sm sm:text-base ${
-                      r.id === youId ? "text-accent" : "text-cloud"
-                    }`}
-                  >
-                    {p?.name ?? "-"}
-                  </span>
-                  <span className="font-display text-lg tabular-nums text-cloud sm:text-xl">
-                    {r.bulls}🐂
-                  </span>
-                </div>
-              </motion.li>
-            );
-          })}
-        </ul>
-        {isHost ? (
-          <div className="mt-6 flex flex-col gap-2">
-            <Button full onClick={toLobby}>
-              {t("common.backToLobby")}
-            </Button>
-            <Button full variant="ghost" onClick={retry}>
-              {t("common.retry")}
-            </Button>
-          </div>
-        ) : (
-          <div className="mt-6 text-sm text-mist">{t("common.waitingHost")}</div>
-        )}
-      </GlassCard>
-    </div>
+    <Results
+      room={room}
+      title={
+        winners.length > 1
+          ? t("round.tie")
+          : winners[0] === youId
+            ? t("round.winYou")
+            : t("round.win", { name: names[0] ?? "…" })
+      }
+      subtitle={winners.length > 1 ? t("round.tieWith", { list: names.join(", ") }) : t("sixqp.fewest")}
+      ranks={game.players
+        .filter((p) => players[p.id])
+        .sort((a, b) => totals[a.id] - totals[b.id])
+        .map((p) => ({
+          player: players[p.id],
+          rank: 1 + game.players.filter((o) => totals[o.id] < totals[p.id]).length,
+          score: (
+            <span className="inline-flex items-center gap-1.5 text-lg">
+              {totals[p.id]}
+              <BullHead size={18} />
+            </span>
+          ),
+          detail: round > 1 ? t("sixqp.lastRound", { n: `+${p.bulls}` }) : undefined,
+        }))}
+    />
   );
 }

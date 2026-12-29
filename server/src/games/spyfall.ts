@@ -6,9 +6,11 @@
 //   playing  - the timer runs; players interrogate each other. At any moment
 //              the spy may guess the location (right = spy wins, wrong = crew
 //              wins) and any player may call ONE emergency vote. The timer
-//              running out also triggers the vote.
-//   voting   - everyone secretly picks a suspect. A unique plurality accuses;
-//              a tie (or apathy) lets the spy escape.
+//              running out triggers the final vote.
+//   voting   - everyone secretly picks a suspect. In an emergency vote it takes
+//              more than half of the ballots to accuse; short of that the round
+//              resumes with the time it had left. In the final vote a unique
+//              plurality accuses; a tie (or apathy) lets the spy escape.
 //   spyguess - the vote landed on the spy: they get one last-chance location
 //              guess to steal the win.
 //   over     - full reveal.
@@ -44,6 +46,11 @@ interface SFState {
   /** Players who already used their one emergency-vote call. */
   calledVote: string[];
   calledBy: string | null;
+  /** What was left on the round clock when an emergency vote paused it. */
+  pausedMs: number;
+  /** Full length of the questioning round. */
+  roundMs: number;
+  failedVote: SpyfallView["failedVote"];
   /** Secret ballots: voter → suspect. */
   votes: Record<string, string>;
   accusedId: string | null;
@@ -69,6 +76,7 @@ function finish(s: SFState, winner: "spy" | "crew", reason: SpyfallReason) {
 }
 
 function startVoting(s: SFState, now: number, calledBy: string | null) {
+  s.pausedMs = Math.max(0, s.deadline - now);
   s.phase = "voting";
   s.calledBy = calledBy;
   s.votes = {};
@@ -76,7 +84,18 @@ function startVoting(s: SFState, now: number, calledBy: string | null) {
   s.duration = VOTE_MS;
 }
 
-/** Tally the ballots; a unique plurality accuses, anything else lets the spy slip. */
+/** An emergency vote that accused nobody: back to the questions, clock resumed. */
+function resumeRound(s: SFState, now: number, why: "tie" | "noMajority" | "noVotes") {
+  s.failedVote = { by: s.calledBy!, why, at: now };
+  s.phase = "playing";
+  s.calledBy = null;
+  s.votes = {};
+  s.deadline = now + s.pausedMs;
+  s.duration = s.roundMs;
+}
+
+/** Tally the ballots. Emergency vote: a majority of the ballots accuses, else the
+ *  round goes on. Final vote: a unique plurality accuses, else the spy slips. */
 function resolveVotes(s: SFState, now: number) {
   const tally = new Map<string, number>();
   for (const target of Object.values(s.votes)) {
@@ -93,6 +112,10 @@ function resolveVotes(s: SFState, now: number) {
     } else if (n === bestCount) {
       tied = true;
     }
+  }
+  if (s.calledBy !== null && bestCount * 2 <= Object.keys(s.votes).length) {
+    resumeRound(s, now, !best ? "noVotes" : tied ? "tie" : "noMajority");
+    return;
   }
   if (!best || tied) {
     finish(s, "spy", "escaped");
@@ -138,6 +161,9 @@ export const spyfall: GameEngine<SFState> = {
       duration: roundMs,
       calledVote: [],
       calledBy: null,
+      pausedMs: 0,
+      roundMs,
+      failedVote: null,
       votes: {},
       accusedId: null,
       spyGuess: null,
@@ -153,7 +179,12 @@ export const spyfall: GameEngine<SFState> = {
     if (a.type === "nextAsker") {
       if (state.phase !== "playing") return false;
       if (state.order[state.askerIdx] !== pid && !ctx.isHost) return false;
-      state.askerIdx = (state.askerIdx + 1) % state.order.length;
+      if (a.playerId !== undefined) {
+        // As in the board game: whoever just answered asks the next question.
+        const next = state.order.indexOf(a.playerId);
+        if (next < 0 || next === state.askerIdx) return false;
+        state.askerIdx = next;
+      } else state.askerIdx = (state.askerIdx + 1) % state.order.length;
       return true;
     }
 
@@ -176,8 +207,8 @@ export const spyfall: GameEngine<SFState> = {
 
     if (a.type === "spyGuess") {
       if (pid !== state.spyId) return false;
-      if (a.index < 0 || a.index >= state.locations.length) return false;
       const guess = state.locations[a.index];
+      if (guess === undefined) return false;
       if (state.phase === "playing") {
         state.spyGuess = guess;
         finish(state, guess === state.location ? "spy" : "crew", guess === state.location ? "guess" : "wrongGuess");
@@ -209,9 +240,8 @@ export const spyfall: GameEngine<SFState> = {
     return true;
   },
 
-  onLeave(state, pid): boolean {
+  onLeave(state, pid, now): boolean {
     if (!state.order.includes(pid)) return false;
-    const wasAsker = state.order[state.askerIdx] === pid;
     const idx = state.order.indexOf(pid);
     state.order = state.order.filter((id) => id !== pid);
     delete state.roles[pid];
@@ -225,18 +255,17 @@ export const spyfall: GameEngine<SFState> = {
       finish(state, "crew", "left");
       return true;
     }
-    if (state.order.length < 2) {
+    // Down to the spy and one other: nobody left to suspect or to convince.
+    if (state.order.length < 3) {
       finish(state, "spy", "escaped");
       return true;
     }
-    // Keep the asking cue pointing at a real player.
-    if (idx < state.askerIdx || (wasAsker && state.askerIdx >= state.order.length)) {
-      state.askerIdx = Math.max(0, state.askerIdx - 1);
-    }
+    // Keep the cue on the same player, or pass it to whoever followed the leaver.
+    if (idx < state.askerIdx) state.askerIdx -= 1;
     state.askerIdx %= state.order.length;
     // The departure may have completed the ballot.
     if (state.phase === "voting" && Object.keys(state.votes).length >= state.order.length) {
-      resolveVotes(state, Date.now());
+      resolveVotes(state, now);
     }
     return true;
   },
@@ -265,6 +294,7 @@ function sfView(state: SFState, viewer: string | null): SpyfallView {
     location: showLocation ? state.location : null,
     role: viewer != null && !youAreSpy ? state.roles[viewer] ?? null : null,
     calledBy: state.calledBy,
+    failedVote: state.failedVote,
     canCallVote:
       viewer != null && state.phase === "playing" && !state.calledVote.includes(viewer),
     voted: Object.keys(state.votes),

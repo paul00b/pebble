@@ -20,12 +20,17 @@ function randomOf<T>(arr: T[]): T {
   return arr[Math.floor(Math.random() * arr.length)];
 }
 
+/** The session id is the key to our seat, so it has to be unguessable.
+ *  (`randomUUID` only exists on https / localhost, `getRandomValues` everywhere.) */
+function newSessionId(): string {
+  if ("randomUUID" in crypto) return crypto.randomUUID();
+  const bytes = (crypto as Crypto).getRandomValues(new Uint8Array(16));
+  return "s_" + Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 function freshIdentity(): PlayerIdentity {
   return {
-    sessionId:
-      typeof crypto !== "undefined" && "randomUUID" in crypto
-        ? crypto.randomUUID()
-        : `s_${Math.random().toString(36).slice(2)}_${Date.now().toString(36)}`,
+    sessionId: newSessionId(),
     name: "",
     avatar: randomOf(AVATARS),
     color: randomOf(COLORS),
@@ -37,7 +42,7 @@ export function loadIdentity(): PlayerIdentity {
     const raw = localStorage.getItem(KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<PlayerIdentity>;
-      if (parsed.sessionId) return { ...freshIdentity(), ...parsed } as PlayerIdentity;
+      if (typeof parsed.sessionId === "string" && parsed.sessionId.length >= 6) return { ...freshIdentity(), ...parsed } as PlayerIdentity;
     }
   } catch {
     /* ignore corrupt storage */

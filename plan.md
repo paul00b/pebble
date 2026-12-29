@@ -251,7 +251,7 @@ On your go, I'll start **Phase 0 + Phase 1**: scaffold the monorepo and build th
 
 ## 13. Build status / resume notes
 
-> Living log of what's actually built, so work can be picked up on any machine. Last updated: **2026-06-19**.
+> Living log of what's actually built, so work can be picked up on any machine. Last updated: **2026-12-29**.
 
 ### Repo reality (vs. §5 plan)
 - Workspace name is **`pebble`** (npm workspaces, not pnpm). Two workspaces: `client/` (React + Vite) and `server/` (Node + Socket.IO). Shared types live in **`shared/src/`** and are imported by relative path (`../../../shared/src/*.js`) on the server and via the `@shared` alias on the client.
@@ -341,3 +341,16 @@ Card tableau-builder from the friend-provided spec PDF (`Chateau_Combo_Spec_IA_E
 - `node scripts/new-games-smoke.mjs` - +10 live-socket checks (market flow, messenger, face-down pickup, public tableaus, turn passing).
 - `npm run typecheck` + `npm run build` - clean.
 - ⚠️ Note: an external pass replaced em-dashes with hyphens across the repo this session and left four `",-` syntax artifacts in `shared/src/types.ts` GAMES entries - repaired here.
+
+### Session 2026-12 - Full product pass (COMPLETE)
+UX, UI, rules, dictionary, resilience and game design reviewed for the 13 games.
+
+- **Design**: glass and aurora are gone, replaced by "la table" (see `CLAUDE.md`, Conventions). §4 above is kept for history only.
+- **Screens**: every game view rewritten on a shared kit (`client/src/games/kit.tsx`), laid out for 320 px phones up to desktop, without page scroll during play.
+- **Rules**: one structured sheet per game in `client/src/rules/`, shown in the lobby and one tap away in game.
+- **Bomb Party words**: œ/æ were dropped before lookup and the lists were Scrabble-only. New lists (433k FR, 307k EN) built by `server/data/build.mjs`; a refused word says why; examples are shown after an explosion.
+- **Petit Bac**: answers were wiped at every room update (chat, join). Fixed. Wrong letters score 0 and can be rescued by a vote.
+- **Resilience**: resume after refresh, longer grace periods, idle turns played by the server, late joiners as spectators, server clock sent to clients, `sessionId` never shared.
+- **Game design**: undo in Gartic, multi-round 6 Qui Prend and Skyjo, live score preview in Château Combo, fewer Defuses with two players in Exploding Kittens.
+- **Tests**: `npm run test:lifecycle` (disconnects, kick, spectators) and `npm run test:visual` (real browsers at 6 sizes).
+- **Not verified**: Docker image build, real iPhone/Android devices, the live tunnel.

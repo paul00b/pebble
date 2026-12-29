@@ -12,11 +12,13 @@ import type { Player } from "../../../shared/src/types.js";
 import type {
   ExplodingAction,
   ExplodingCard,
+  ExplodingEvent,
   ExplodingPending,
   ExplodingView,
   GameAction,
 } from "../../../shared/src/games.js";
 import type { ActionContext, GameEngine, InitOptions } from "./engine.js";
+import { withTurnClock, type Clocked } from "./turnClock.js";
 
 /** Reaction window for Nopes (reset every time someone Nopes). */
 const NOPE_MS = 7_000;
@@ -26,10 +28,12 @@ const GIVE_MS = 25_000;
 const INSERT_MS = 25_000;
 
 const CAT_CARDS: ExplodingCard[] = ["tacocat", "cattermelon", "potatocat", "beardcat", "rainbowcat"];
-const NOPEABLE = new Set(["attack", "skip", "favor", "shuffle", "future", "pair", "triple"]);
 
 const START_HAND = 7;
 const TOTAL_DEFUSE = 6;
+/** With two players only this many spare Defuses go in the deck (official rule):
+ *  all four would let both players survive nearly every kitten. */
+const SPARE_DEFUSE_DUEL = 2;
 
 interface EKPlayer {
   hand: ExplodingCard[];
@@ -37,7 +41,7 @@ interface EKPlayer {
   exploded: boolean;
 }
 
-interface EKState {
+interface EKState extends Clocked {
   phase: "play" | "react" | "favor" | "insert" | "over";
   order: string[];
   players: Record<string, EKPlayer>;
@@ -46,6 +50,8 @@ interface EKState {
   turnIdx: number;
   turnsLeft: number;
   pending: ExplodingPending | null;
+  /** Who has waved the pending action through since the last Nope. */
+  passed: string[];
   /** A defused kitten waiting to be reinserted. */
   kitten: ExplodingCard | null;
   favorGiverId: string | null;
@@ -54,7 +60,8 @@ interface EKState {
   future: { playerId: string; cards: ExplodingCard[] } | null;
   deadline: number;
   duration: number;
-  lastEvent: ExplodingView["lastEvent"];
+  /** `secret` marks a card only the two players involved may see. */
+  lastEvent: (ExplodingEvent & { secret?: boolean }) | null;
   winnerId: string | null;
 }
 
@@ -123,7 +130,9 @@ function attackResolve(s: EKState, now: number) {
 
 /* ── Reaction window ──────────────────────────────────────────────────────── */
 
-function openWindow(s: EKState, now: number) {
+/** Open (or, after a Nope, re-open) the window. `by` just played, so they pass. */
+function openWindow(s: EKState, by: string, now: number) {
+  s.passed = [by];
   s.phase = "react";
   s.deadline = now + NOPE_MS;
   s.duration = NOPE_MS;
@@ -136,6 +145,16 @@ function canNope(s: EKState, pid: string): boolean {
   // The actor can only "Yup" (nope a nope), never cancel their own action.
   if (pid === s.pending.actorId && s.pending.nopes % 2 === 0) return false;
   return true;
+}
+
+/** Living players whose answer the window is still waiting for. This ignores who
+ *  holds a Nope, so an early close never reveals anything about a hand. */
+function undecided(s: EKState): string[] {
+  if (s.phase !== "react" || !s.pending) return [];
+  const { actorId, nopes } = s.pending;
+  return aliveIds(s).filter(
+    (id) => !s.passed.includes(id) && !(id === actorId && nopes % 2 === 0)
+  );
 }
 
 /** Move a random card from `fromId` to `toId`; returns the moved card. */
@@ -192,7 +211,7 @@ function applyPending(s: EKState, now: number) {
     }
     case "pair": {
       const card = p.targetId ? stealRandom(s, p.targetId, actor) : null;
-      s.lastEvent = { type: "stole", actorId: actor, targetId: p.targetId, card, at: now };
+      s.lastEvent = { type: "stole", actorId: actor, targetId: p.targetId, card, secret: true, at: now };
       s.phase = "play";
       return;
     }
@@ -258,7 +277,7 @@ function drawCard(s: EKState, pid: string, now: number) {
 
 /* ── Engine ───────────────────────────────────────────────────────────────── */
 
-export const exploding: GameEngine<EKState> = {
+const engine: GameEngine<EKState> = {
   init(players: Player[], _now: number, _opts: InitOptions): EKState {
     const n = players.length;
     // Base deck: everything except kittens and defuses.
@@ -282,6 +301,7 @@ export const exploding: GameEngine<EKState> = {
       turnIdx: 0,
       turnsLeft: 1,
       pending: null,
+      passed: [],
       kitten: null,
       favorGiverId: null,
       inserterId: null,
@@ -299,7 +319,8 @@ export const exploding: GameEngine<EKState> = {
       state.players[p.id] = { hand, alive: true, exploded: false };
     }
     // Remaining defuses go back into the deck, plus one kitten per player bar one.
-    for (let i = 0; i < TOTAL_DEFUSE - n; i++) deck.push("defuse");
+    const spare = n === 2 ? SPARE_DEFUSE_DUEL : TOTAL_DEFUSE - n;
+    for (let i = 0; i < spare; i++) deck.push("defuse");
     for (let i = 0; i < n - 1; i++) deck.push("ek");
     shuffle(deck);
 
@@ -318,8 +339,15 @@ export const exploding: GameEngine<EKState> = {
       state.discard.push("nope");
       state.pending!.nopes += 1;
       state.lastEvent = { type: "noped", actorId: pid, at: now };
-      state.deadline = now + NOPE_MS; // re-open for a Yup
-      state.duration = NOPE_MS;
+      openWindow(state, pid, now); // re-open for a Yup
+      return true;
+    }
+
+    // Wave it through: no need to sit out the timer once everyone has answered.
+    if (a.type === "pass") {
+      if (!undecided(state).includes(pid)) return false;
+      state.passed.push(pid);
+      if (undecided(state).length === 0) resolveReact(state, now);
       return true;
     }
 
@@ -334,7 +362,7 @@ export const exploding: GameEngine<EKState> = {
       state.favorGiverId = null;
       state.pending = null;
       state.deadline = 0;
-      state.lastEvent = { type: "favorGiven", actorId: askerId ?? pid, targetId: pid, card, at: now };
+      state.lastEvent = { type: "favorGiven", actorId: askerId ?? pid, targetId: pid, card, secret: true, at: now };
       state.phase = "play";
       return true;
     }
@@ -363,6 +391,7 @@ export const exploding: GameEngine<EKState> = {
     if (a.type === "play") {
       const me = state.players[pid];
       const combo = a.combo ?? "single";
+      if (combo !== "single" && combo !== "pair" && combo !== "triple") return false;
 
       if (combo === "single") {
         const solo = new Set(["attack", "skip", "favor", "shuffle", "future"]);
@@ -376,7 +405,7 @@ export const exploding: GameEngine<EKState> = {
         state.discard.push(a.card);
         state.pending = { kind: a.card as ExplodingPending["kind"], actorId: pid, targetId, named: null, nopes: 0 };
         state.lastEvent = { type: "play", actorId: pid, card: a.card, targetId, at: now };
-        openWindow(state, now);
+        openWindow(state, pid, now);
         return true;
       }
 
@@ -397,7 +426,7 @@ export const exploding: GameEngine<EKState> = {
         nopes: 0,
       };
       state.lastEvent = { type: "play", actorId: pid, card: a.card, targetId, at: now };
-      openWindow(state, now);
+      openWindow(state, pid, now);
       return true;
     }
 
@@ -418,7 +447,7 @@ export const exploding: GameEngine<EKState> = {
       state.favorGiverId = null;
       state.pending = null;
       state.deadline = 0;
-      state.lastEvent = { type: "favorGiven", actorId: askerId ?? "", targetId: giver, card, at: now };
+      state.lastEvent = { type: "favorGiven", actorId: askerId ?? "", targetId: giver, card, secret: true, at: now };
       state.phase = "play";
       return true;
     }
@@ -453,18 +482,23 @@ export const exploding: GameEngine<EKState> = {
     if (checkWin(state)) return true;
 
     if (involved || wasCurrent) {
-      // Drop whatever was mid-flight and hand the turn on.
+      // Drop whatever was mid-flight.
       state.pending = null;
       state.favorGiverId = null;
       state.inserterId = null;
-      state.kitten = null;
+      if (state.kitten) {
+        // They left while hiding the kitten: it goes back at random, so the
+        // number of kittens in the deck always matches what players can count.
+        state.deck.splice(Math.floor(Math.random() * (state.deck.length + 1)), 0, "ek");
+        state.kitten = null;
+      }
       state.deadline = 0;
-      // Step back so advance() lands on the seat after the one who left.
-      state.turnIdx = (state.turnIdx - 1 + state.order.length) % state.order.length;
-      advance(state, 1);
-    } else if (state.phase === "react") {
-      // One fewer potential noper - the window may now resolve early, but the
-      // tick deadline handles that; nothing to do here.
+      state.phase = "play";
+      // Only the current player's exit moves the turn on. When a target leaves,
+      // the current player carries on with every turn they still owe.
+      if (wasCurrent) advance(state, 1);
+    } else if (state.phase === "react" && undecided(state).length === 0) {
+      resolveReact(state, now); // the leaver was the last one we waited for
     }
     return true;
   },
@@ -474,6 +508,20 @@ export const exploding: GameEngine<EKState> = {
   view: (state) => ekView(state, null),
   playerView: (state, pid) => ekView(state, pid),
 };
+
+export const exploding = withTurnClock(engine, {
+  waitingOn: (s) => (s.phase === "play" ? currentId(s) : null),
+  autoPlay: (s, key, now) => drawCard(s, key, now),
+});
+
+/** A card taken by a Favor or a pair is only known to the two players involved. */
+function eventFor(state: EKState, viewer: string | null): ExplodingView["lastEvent"] {
+  const e = state.lastEvent;
+  if (!e?.card || !e.secret) return e;
+  const { secret: _secret, ...open } = e;
+  if (viewer === e.actorId || viewer === e.targetId) return open;
+  return { ...open, card: "ek", hidden: true }; // a kitten can never be handed over
+}
 
 function ekView(state: EKState, viewer: string | null): ExplodingView {
   const me = viewer ? state.players[viewer] : undefined;
@@ -495,12 +543,14 @@ function ekView(state: EKState, viewer: string | null): ExplodingView {
     deadline: state.deadline,
     duration: state.duration,
     youCanNope: !!viewer && canNope(state, viewer),
+    youCanPass: !!viewer && undecided(state).includes(viewer),
+    passed: state.phase === "react" ? [...state.passed] : [],
     favorGiverId: state.favorGiverId,
     youMustGive: state.phase === "favor" && state.favorGiverId === viewer,
     inserterId: state.inserterId,
     youMustInsert: state.phase === "insert" && state.inserterId === viewer,
     future: state.future && state.future.playerId === viewer ? state.future.cards : null,
-    lastEvent: state.lastEvent,
+    lastEvent: eventFor(state, viewer),
     winnerId: state.winnerId,
     over: state.phase === "over",
   };

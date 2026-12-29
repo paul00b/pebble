@@ -1,62 +1,87 @@
-import { AnimatePresence, motion } from "framer-motion";
-import { Avatar } from "./primitives";
-import { useT } from "@/lib/useT";
+import { useState } from "react";
 import type { Player } from "@shared";
+import { Avatar, Button, cx } from "./primitives";
+import { Icon } from "./Icon";
+import { Sheet } from "./Sheet";
+import { useStore } from "@/lib/store";
+import { useT } from "@/lib/useT";
 
+/** Everyone in the room as pebbles. A row that scrolls on phones, a list on
+ *  desktop. The host taps someone to remove them. */
 export function PlayerList({
   players,
-  youId,
   hostId,
-  canKick,
-  onKick,
+  isHost,
+  onInvite,
 }: {
   players: Player[];
-  youId: string | null;
   hostId: string;
-  canKick: boolean;
-  onKick: (id: string) => void;
+  isHost: boolean;
+  onInvite: () => void;
 }) {
   const t = useT();
+  const youId = useStore((s) => s.youId);
+  const kick = useStore((s) => s.kick);
+  const [target, setTarget] = useState<Player | null>(null);
+
   return (
-    <ul className="flex flex-col gap-2">
-      <AnimatePresence initial={false}>
-        {players.map((p) => (
-          <motion.li
-            key={p.id}
-            layout
-            initial={{ opacity: 0, x: -12 }}
-            animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: 12 }}
-            transition={{ type: "spring", stiffness: 420, damping: 32 }}
-            className="glass group flex items-center gap-3 rounded-2xl px-3 py-2.5"
-          >
-            <Avatar emoji={p.avatar} color={p.color} dim={!p.connected} ring={p.id === hostId} />
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2">
-                <span className="truncate font-medium text-cloud">{p.name}</span>
-                {p.id === youId && (
-                  <span className="rounded-md bg-white/10 px-1.5 py-0.5 text-[0.62rem] uppercase tracking-wider text-mist">
-                    {t("common.you")}
-                  </span>
+    <>
+      <ul className="no-scrollbar -mx-3 flex gap-1 overflow-x-auto px-3 lg:mx-0 lg:flex-col lg:gap-0.5 lg:overflow-visible lg:px-0">
+        {players.map((p) => {
+          const canKick = isHost && p.id !== youId;
+          const Tag = canKick ? "button" : "div";
+          return (
+            <li key={p.id} className="shrink-0">
+              <Tag
+                {...(canKick ? { type: "button" as const, onClick: () => setTarget(p), "aria-label": t("lobby.kickName", { name: p.name }) } : {})}
+                className={cx(
+                  "flex w-[4.6rem] flex-col items-center gap-1 rounded-control px-1 py-1.5 text-center lg:w-full lg:flex-row lg:gap-3 lg:px-2 lg:text-left",
+                  canKick && "transition hover:bg-ink/8"
                 )}
-                {p.id === hostId && <span title="Host" className="text-sm">👑</span>}
-              </div>
-              <div className="text-xs text-faint">
-                {p.connected ? t("lobby.ready") : t("lobby.reconnecting")}
-              </div>
-            </div>
-            {canKick && p.id !== hostId && (
-              <button
-                onClick={() => onKick(p.id)}
-                className="rounded-lg px-2 py-1 text-xs text-faint opacity-0 transition hover:bg-rose-500/20 hover:text-rose-200 group-hover:opacity-100 focus:opacity-100"
-                title="Remove player"
               >
-                ✕
-              </button>
-            )}
-          </motion.li>
-        ))}
-      </AnimatePresence>
-    </ul>
+                <Avatar emoji={p.avatar} color={p.color} size={42} dim={!p.connected} />
+                <span className="w-full min-w-0">
+                  <span className="block truncate text-sm font-semibold leading-tight lg:text-base">
+                    {p.id === youId ? t("common.youCap") : p.name}
+                  </span>
+                  <span className="block truncate text-xs leading-tight text-soft lg:text-sm">
+                    {!p.connected ? t("lobby.away") : p.id === hostId ? t("lobby.host") : "\u00a0"}
+                  </span>
+                </span>
+              </Tag>
+            </li>
+          );
+        })}
+        <li className="shrink-0 lg:mt-1">
+          <button
+            type="button"
+            onClick={onInvite}
+            className="flex w-[4.6rem] flex-col items-center gap-1 rounded-control px-1 py-1.5 transition hover:bg-ink/8 lg:w-full lg:flex-row lg:gap-3 lg:px-2"
+          >
+            <span className="pebble-b grid h-[42px] w-[42px] shrink-0 place-items-center border-2 border-dashed border-ink/50">
+              <Icon name="plus" />
+            </span>
+            <span className="text-sm font-semibold leading-tight lg:text-base">{t("lobby.invite")}</span>
+          </button>
+        </li>
+      </ul>
+
+      <Sheet open={!!target} onClose={() => setTarget(null)} title={t("lobby.kickTitle", { name: target?.name ?? "" })}>
+        <p className="mb-5 text-soft">{t("lobby.kickBody")}</p>
+        <div className="flex gap-2">
+          <Button full variant="secondary" onClick={() => setTarget(null)}>{t("common.cancel")}</Button>
+          <Button
+            full
+            variant="danger"
+            onClick={() => {
+              if (target) kick(target.id);
+              setTarget(null);
+            }}
+          >
+            {t("lobby.kick")}
+          </Button>
+        </div>
+      </Sheet>
+    </>
   );
 }

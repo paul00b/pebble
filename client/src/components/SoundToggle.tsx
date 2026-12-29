@@ -1,21 +1,19 @@
 import { playSound, toggleMuted, useMuted } from "@/lib/sound";
+import { useT } from "@/lib/useT";
+import { IconButton } from "./primitives";
 
-/** Compact mute switch - sits alongside the language toggle / connection badge. */
-export function SoundToggle() {
+export function SoundToggle({ className }: { className?: string }) {
   const muted = useMuted();
+  const t = useT();
   return (
-    <button
+    <IconButton
+      icon={muted ? "mute" : "sound"}
+      label={muted ? t("common.soundOn") : t("common.soundOff")}
+      className={className}
       onClick={() => {
-        const wasMuted = muted;
         toggleMuted();
-        // Give a little audible confirmation when turning sound back on.
-        if (wasMuted) playSound("right");
+        if (muted) playSound("right"); // audible confirmation when turning back on
       }}
-      aria-label={muted ? "Unmute sounds" : "Mute sounds"}
-      title={muted ? "Unmute sounds" : "Mute sounds"}
-      className="glass grid h-8 w-8 place-items-center rounded-full text-sm text-faint transition hover:text-cloud"
-    >
-      {muted ? "🔇" : "🔊"}
-    </button>
+    />
   );
 }

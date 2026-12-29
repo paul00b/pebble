@@ -18,10 +18,11 @@ import {
 } from "../../../shared/src/games.js";
 import { sanitizeUno, type UnoSettings } from "../../../shared/src/settings.js";
 import type { ActionContext, GameEngine } from "./engine.js";
+import { NEXT_ROUND, withTurnClock, type Clocked } from "./turnClock.js";
 
 type LastEvent = NonNullable<UnoView["lastEvent"]>;
 
-interface UnoState {
+interface UnoState extends Clocked {
   order: string[];
   hands: Record<string, UnoCard[]>;
   drawPile: UnoCard[];
@@ -83,7 +84,7 @@ function shuffle<T>(a: T[]): T[] {
 
 /* ── engine ────────────────────────────────────────────────────────────────── */
 
-export const uno: GameEngine<UnoState> = {
+const engine: GameEngine<UnoState> = {
   init(players: Player[], _now, opts): UnoState {
     const settings = sanitizeUno((opts?.settings as Partial<UnoSettings>) ?? {});
     const order = players.map((p) => p.id);
@@ -119,7 +120,7 @@ export const uno: GameEngine<UnoState> = {
     // Off-turn social actions (allowed any time the round is live).
     if (a.type === "callUno") return callUno(state, pid);
     if (a.type === "catch") return catchPlayer(state, pid, a.targetId);
-    if (a.type === "next") return nextRound(state, ctx);
+    if (a.type === "next") return ctx.isHost && nextRound(state);
 
     if (state.phase !== "play" && state.phase !== "decideDrawn") return false;
     if (state.order[state.currentIdx] !== pid) return false;
@@ -155,8 +156,11 @@ export const uno: GameEngine<UnoState> = {
 
     // Keep currentIdx pointing at the right seat after the splice.
     if (idx < state.currentIdx) state.currentIdx -= 1;
-    if (state.currentIdx >= state.order.length) state.currentIdx = 0;
-    if (state.startIdx >= state.order.length) state.startIdx = 0;
+    // The seat that slid into the leaver's place is next clockwise only.
+    else if (wasCurrent && state.dir === -1) state.currentIdx += state.order.length - 1;
+    state.currentIdx %= state.order.length;
+    if (idx < state.startIdx) state.startIdx -= 1;
+    state.startIdx %= state.order.length;
 
     if (wasCurrent && (state.phase === "play" || state.phase === "decideDrawn")) {
       // The mover left mid-turn: drop any half-resolved state, next seat plays.
@@ -174,10 +178,36 @@ export const uno: GameEngine<UnoState> = {
   playerView: (state, pid) => buildView(state, pid),
 };
 
+export const uno = withTurnClock(engine, {
+  waitingOn: (s) =>
+    s.phase === "roundOver" ? NEXT_ROUND : s.phase === "over" ? null : s.order[s.currentIdx],
+  autoPlay(s, key) {
+    if (key === NEXT_ROUND) {
+      nextRound(s);
+      return;
+    }
+    if (s.phase === "play") drawTurn(s, key);
+    // A playable draw leaves the turn open: keep the card unless forced to play.
+    if (s.phase === "decideDrawn" && !passDrawn(s, key)) {
+      const tally = (c: UnoColor) => s.hands[key].filter((x) => x.color === c).length;
+      const color = [...UNO_COLORS].sort((x, y) => tally(y) - tally(x))[0];
+      playCard(s, key, s.drawnCardId!, color);
+    }
+  },
+});
+
 /* ── round lifecycle ─────────────────────────────────────────────────────── */
 
 function dealRound(state: UnoState) {
-  state.drawPile = buildDeck();
+  // A full table with big hands leaves only a few cards over. Redeal in the rare
+  // case where none is a number, as the opening flip below needs one.
+  do {
+    state.drawPile = buildDeck();
+  } while (
+    !state.drawPile
+      .slice(state.order.length * state.settings.startingHand)
+      .some((c) => c.kind === "num")
+  );
   state.discard = [];
   for (const id of state.order) {
     state.hands[id] = state.drawPile.splice(0, state.settings.startingHand);
@@ -203,9 +233,8 @@ function dealRound(state: UnoState) {
   state.lastEvent = null;
 }
 
-function nextRound(state: UnoState, ctx: ActionContext): boolean {
+function nextRound(state: UnoState): boolean {
   if (state.phase !== "roundOver") return false;
-  if (!ctx.isHost) return false;
   state.round += 1;
   dealRound(state);
   return true;
@@ -254,7 +283,13 @@ function playCard(state: UnoState, pid: string, cardId: string, color?: UnoColor
   state.phase = "play";
 
   if (hand.length === 0) {
-    applyEffect(state, card); // still flip direction / set pending so the view is coherent
+    applyEffect(state, card);
+    // Going out on a +2/+4 still hits the next player, and those cards score.
+    if (state.pendingDraw > 0) {
+      drawCards(state, state.order[state.currentIdx], state.pendingDraw);
+      state.pendingDraw = 0;
+      state.pendingDrawKind = null;
+    }
     state.lastEvent = { type: eventType(card), playerId: pid, card, at: Date.now() };
     endRound(state, pid);
     return true;
@@ -326,7 +361,7 @@ function passDrawn(state: UnoState, pid: string): boolean {
 function callUno(state: UnoState, pid: string): boolean {
   if (state.phase === "roundOver" || state.phase === "over") return false;
   if (!state.order.includes(pid)) return false;
-  if ((state.hands[pid]?.length ?? 0) > 2) return false;
+  if ((state.hands[pid]?.length ?? 0) > 2 || state.uno[pid]) return false;
   state.uno[pid] = true;
   state.lastEvent = { type: "uno", playerId: pid, at: Date.now() };
   return true;
@@ -397,6 +432,8 @@ function drawOne(state: UnoState): UnoCard | null {
   if (state.drawPile.length === 0) {
     // Reshuffle the discard (minus its top) back into the draw pile.
     const top = state.discard.pop();
+    // Wilds go back colorless, as the color was only chosen for that one play.
+    for (const c of state.discard) if (c.kind === "wild" || c.kind === "wild4") c.color = null;
     state.drawPile = shuffle(state.discard);
     state.discard = top ? [top] : [];
   }

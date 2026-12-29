@@ -1,29 +1,30 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { useStore } from "@/lib/store";
 
-const TONE = {
-  info: "border-white/15",
-  warn: "border-amber-300/40",
-  error: "border-rose-300/40",
-} as const;
+const TONE = { info: "bg-ink text-paper", warn: "bg-ink text-paper", error: "bg-bad text-white" } as const;
 
+/** Short-lived messages. They sit in the header band so they never cover the
+ *  board, the hand or a button players need, and only the latest one shows. */
 export function NoticeStack() {
   const notices = useStore((s) => s.notices);
   const dismiss = useStore((s) => s.dismissNotice);
-
   return (
-    <div className="pointer-events-none fixed inset-x-0 top-4 z-50 flex flex-col items-center gap-2 px-4">
+    <div
+      role="status"
+      className="pointer-events-none fixed inset-x-0 top-[max(0.4rem,env(safe-area-inset-top))] z-[60] flex flex-col items-center gap-1 px-16"
+    >
       <AnimatePresence>
-        {notices.map((n) => (
+        {notices.slice(-1).map((n) => (
           <motion.button
             key={n.id}
+            type="button"
             layout
-            initial={{ opacity: 0, y: -16, scale: 0.96 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -10, scale: 0.96 }}
-            transition={{ type: "spring", stiffness: 400, damping: 32 }}
+            initial={{ opacity: 0, y: -20 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -12 }}
+            transition={{ type: "spring", stiffness: 460, damping: 36 }}
             onClick={() => dismiss(n.id)}
-            className={`glass-strong pointer-events-auto rounded-2xl border px-4 py-2.5 text-sm text-cloud ${TONE[n.kind]}`}
+            className={`pointer-events-auto max-w-full truncate rounded-full px-4 py-2 text-sm font-medium ${TONE[n.kind]}`}
           >
             {n.text}
           </motion.button>

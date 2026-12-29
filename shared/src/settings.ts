@@ -9,13 +9,14 @@ import type { Language } from "./games";
 /* ── Bomb Party ──────────────────────────────────────────────────────────── */
 
 export interface BombPartySettings {
-  /** Syllable rarity: the minimum number of distinct words a syllable must
-   *  appear in to be eligible. Lower = rarer syllables = harder. */
+  /** Syllable rarity: the minimum number of distinct everyday words a syllable
+   *  must appear in to be eligible. Lower = rarer syllables = harder. */
   minWordsPerPrompt: number;
   /** Each player is guaranteed at least this many seconds when the bomb lands
    *  on them (a floor enforced on every pass). */
   minTurnSec: number;
-  /** The syllable is replaced after it has survived this many turns. */
+  /** An unsolved syllable stays for the next player; it is replaced once it has
+   *  blown up this many times in a row. */
   syllableMaxAge: number;
   /** Lives each player starts with. */
   startLives: number;
@@ -25,13 +26,18 @@ export interface BombPartySettings {
   maxPlayers: number;
 }
 
-/** Difficulty tiers for the syllable rarity dropdown (label keys live in i18n). */
+/** Difficulty tiers for the syllable rarity dropdown (label keys live in i18n).
+ *  Counted over ~20k everyday words, not the full dictionary: even "hard" always
+ *  has a dozen answers a normal person knows. */
 export const BOMB_DIFFICULTIES = [
-  { key: "beginner", minWords: 500 },
-  { key: "easy", minWords: 250 },
-  { key: "medium", minWords: 100 },
-  { key: "hard", minWords: 30 },
+  { key: "beginner", minWords: 200 },
+  { key: "easy", minWords: 100 },
+  { key: "medium", minWords: 40 },
+  { key: "hard", minWords: 12 },
 ] as const;
+
+/** Shortest word Bomb Party accepts, in letters. */
+export const BOMB_MIN_WORD_LENGTH = 3;
 
 /** Letters that count toward the bonus life. The rarest letters are excluded so
  *  the bonus stays achievable in both French and English. Shared so the engine
@@ -58,6 +64,8 @@ export interface PetitBacSettings {
   /** Seconds a player must wait before "I'm done"/Stop unlocks (a floor on how
    *  early a round can be ended). */
   minWriteSec: number;
+  /** Number of rounds (one letter each). */
+  rounds: number;
 }
 
 /** Limits for the custom category list, shared by client UI + server. */
@@ -65,6 +73,7 @@ export const PB_CATEGORIES = { min: 6, max: 20, maxLen: 32 } as const;
 
 export const PB_BOUNDS = {
   minWriteSec: { min: 0, max: 90 },
+  rounds: { min: 1, max: 10 },
 } as const;
 
 /** Built-in category suggestions per language - also the fallback set when the
@@ -73,6 +82,39 @@ export const PB_DEFAULT_CATEGORIES: Record<Language, string[]> = {
   fr: ["Pays", "Ville", "Animal", "Prénom", "Métier", "Fruit ou légume"],
   en: ["Country", "City", "Animal", "First name", "Job", "Fruit or vegetable"],
 };
+
+/** Extra ideas for the host's category picker. Never played unless picked. */
+export const PB_SUGGESTED_CATEGORIES: Record<Language, string[]> = {
+  fr: [
+    "Marque", "Célébrité", "Film ou série", "Personnage de fiction", "Chanson ou artiste",
+    "Sport ou loisir", "Plat ou dessert", "Boisson", "Objet de la maison", "Vêtement ou accessoire",
+    "Partie du corps", "Fleur ou arbre", "Moyen de transport", "Instrument de musique",
+    "Mot anglais qu'on dit tous", "Adjectif sur ton voisin", "Insulte de grand-mère",
+    "Excuse pour arriver en retard", "Prénom de chat", "Truc au fond d'un sac",
+    "Chose qui colle", "Truc qu'on fait en cachette", "Raison d'une rupture",
+    "Mauvais cadeau d'anniversaire", "Chose qui pue", "Sujet qui fâche à Noël",
+  ],
+  en: [
+    "Brand", "Celebrity", "Movie or TV show", "Fictional character", "Song or artist",
+    "Sport or hobby", "Dish or dessert", "Drink", "Household object", "Clothing or accessory",
+    "Body part", "Flower or tree", "Means of transport", "Musical instrument",
+    "Word nobody can spell", "Adjective for your neighbour", "Insult your gran would use",
+    "Excuse for being late", "Name for a cat", "Thing at the bottom of a bag",
+    "Sticky thing", "Thing you do in secret", "Reason for a breakup",
+    "Terrible birthday present", "Smelly thing", "Topic to avoid at Christmas",
+  ],
+};
+
+/* ── Gartic ──────────────────────────────────────────────────────────────── */
+
+export interface GarticSettings {
+  /** How many times each player draws. */
+  laps: number;
+}
+
+export const GA_BOUNDS = {
+  laps: { min: 1, max: 5 },
+} as const;
 
 /* ── Devine 9 ────────────────────────────────────────────────────────────── */
 
@@ -122,14 +164,35 @@ export const UNO_BOUNDS = {
   scoreTarget: { min: 0, max: 1000 },
 } as const;
 
+/* ── 6 Qui Prend and Skyjo: lowest total wins ────────────────────────────── */
+
+/** Someone reaching this total ends the game. 0 = a single round. */
+export interface ScoreTargetSettings {
+  scoreTarget: number;
+}
+
+export const SIX_TARGETS = [0, 33, 66] as const;
+export const SKYJO_TARGETS = [0, 50, 100] as const;
+
+/** Running score of a game played over several rounds. Travels in the view as
+ *  `match`. When a round is over but the game isn't, the view has phase "done"
+ *  with `over: false`: show the scores, then the host sends { type: "next" }. */
+export interface MatchInfo {
+  round: number;
+  /** 0 = a single round. */
+  scoreTarget: number;
+  /** Sum of the finished rounds, including the one that just ended. */
+  totals: Record<string, number>;
+}
+
 /** One settings object per game. Games without options use an empty object. */
 export interface AllSettings {
   bombparty: BombPartySettings;
   petitbac: PetitBacSettings;
-  sixquiprend: Record<string, never>;
+  sixquiprend: ScoreTargetSettings;
   codenames: CodenamesSettings;
-  skyjo: Record<string, never>;
-  gartic: Record<string, never>;
+  skyjo: ScoreTargetSettings;
+  gartic: GarticSettings;
   devine9: Devine9Settings;
   spyfall: SpyfallSettings;
   complots: Record<string, never>;
@@ -141,18 +204,18 @@ export interface AllSettings {
 
 export const DEFAULT_SETTINGS: AllSettings = {
   bombparty: {
-    minWordsPerPrompt: 500,
+    minWordsPerPrompt: 100,
     minTurnSec: 5,
     syllableMaxAge: 2,
     startLives: 2,
     maxLives: 3,
     maxPlayers: 16,
   },
-  petitbac: { categories: [], minWriteSec: 45 },
-  sixquiprend: {},
+  petitbac: { categories: [], minWriteSec: 45, rounds: 4 },
+  sixquiprend: { scoreTarget: 0 },
   codenames: { customWords: [] },
-  skyjo: {},
-  gartic: {},
+  skyjo: { scoreTarget: 0 },
+  gartic: { laps: 2 },
   devine9: { turnSec: 60, roundsPerTeam: 3 },
   spyfall: { roundSec: 360 },
   complots: {},
@@ -171,7 +234,7 @@ export const DEFAULT_SETTINGS: AllSettings = {
 
 /** Editable ranges, shared by the client UI and server validation. */
 export const BOMB_BOUNDS = {
-  minWordsPerPrompt: { min: 30, max: 500 },
+  minWordsPerPrompt: { min: 10, max: 500 },
   minTurnSec: { min: 1, max: 30 },
   syllableMaxAge: { min: 1, max: 8 },
   startLives: { min: 1, max: 6 },
@@ -245,7 +308,14 @@ export function sanitizePetitBac(patch: Partial<PetitBacSettings>): PetitBacSett
       if (categories.length >= PB_CATEGORIES.max) break;
     }
   }
-  return { categories, minWriteSec };
+  const rounds = clampInt(patch.rounds, PB_BOUNDS.rounds.min, PB_BOUNDS.rounds.max, d.rounds);
+  return { categories, minWriteSec, rounds };
+}
+
+/** Clamp an (untrusted) Gartic settings patch into valid, complete settings. */
+export function sanitizeGartic(patch: Partial<GarticSettings>): GarticSettings {
+  const d = DEFAULT_SETTINGS.gartic;
+  return { laps: clampInt(patch.laps, GA_BOUNDS.laps.min, GA_BOUNDS.laps.max, d.laps) };
 }
 
 /** Clamp an (untrusted) Devine 9 settings patch into valid, complete settings. */
@@ -297,6 +367,15 @@ export function sanitizeUno(patch: Partial<UnoSettings>): UnoSettings {
   };
 }
 
+/** Keep a score target only if it is one of the choices offered. */
+export function sanitizeScoreTarget(
+  patch: Partial<ScoreTargetSettings>,
+  allowed: readonly number[]
+): ScoreTargetSettings {
+  const v = patch.scoreTarget;
+  return { scoreTarget: typeof v === "number" && allowed.includes(v) ? v : 0 };
+}
+
 /** Merge a patch into a game's current settings and return validated settings. */
 export function sanitizeSettings<G extends GameId>(
   game: G,
@@ -312,6 +391,9 @@ export function sanitizeSettings<G extends GameId>(
   if (game === "petitbac") {
     return sanitizePetitBac({ ...(current as PetitBacSettings), ...patch } as Partial<PetitBacSettings>) as AllSettings[G];
   }
+  if (game === "gartic") {
+    return sanitizeGartic({ ...(current as GarticSettings), ...patch } as Partial<GarticSettings>) as AllSettings[G];
+  }
   if (game === "devine9") {
     return sanitizeDevine9({ ...(current as Devine9Settings), ...patch } as Partial<Devine9Settings>) as AllSettings[G];
   }
@@ -320,6 +402,10 @@ export function sanitizeSettings<G extends GameId>(
   }
   if (game === "uno") {
     return sanitizeUno({ ...(current as UnoSettings), ...patch } as Partial<UnoSettings>) as AllSettings[G];
+  }
+  if (game === "sixquiprend" || game === "skyjo") {
+    const targets = game === "skyjo" ? SKYJO_TARGETS : SIX_TARGETS;
+    return sanitizeScoreTarget({ ...(current as ScoreTargetSettings), ...patch }, targets) as AllSettings[G];
   }
   // Games without options ignore patches.
   return current;

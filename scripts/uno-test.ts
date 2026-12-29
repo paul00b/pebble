@@ -188,4 +188,62 @@ function fresh(ids: string[], settings: Record<string, unknown> = {}): any {
   ok(s.hands.a.length === 7 && s.hands.b.length === 7, "uno: fresh hands dealt");
 }
 
+// 15. Going out on a +2 still makes the next player draw, and those cards score.
+{
+  const s = fresh(["a", "b", "c"], { scoreTarget: 0 });
+  s.currentIdx = 0; s.phase = "play";
+  s.discard = [card("red", "num", 5, "top")]; s.currentColor = "red";
+  s.hands.a = [card("red", "draw2", null, "a1")];
+  s.hands.b = [card("blue", "num", 1, "b1")]; s.hands.c = [card("blue", "num", 2, "c1")];
+  s.drawPile = [card("green", "num", 3, "d1"), card("green", "num", 4, "d2")];
+  uno.action(s, "a", { type: "play", cardId: "a1" }, A);
+  ok(s.hands.b.length === 3 && s.scores.a === 10, "uno: a final +2 is drawn and counted");
+}
+
+// 16. A wild reshuffled into the pile forgets its chosen color.
+{
+  const s = fresh(["a", "b"]);
+  s.currentIdx = 0; s.phase = "play"; s.currentColor = "red";
+  s.discard = [card("blue", "wild", null, "w"), card("red", "num", 5, "top")];
+  s.hands.a = [card("green", "num", 1, "a1")];
+  s.drawPile = [];
+  uno.action(s, "a", { type: "draw" }, A);
+  ok(s.hands.a.find((c: UnoCard) => c.id === "w").color === null, "uno: a recycled wild is colorless again");
+}
+
+// 17. A leaver hands the turn on in the direction of play.
+{
+  const s = fresh(["a", "b", "c", "d"]);
+  s.phase = "play"; s.dir = -1; s.currentIdx = 2;
+  uno.onLeave(s, "c", 0);
+  ok(s.order[s.currentIdx] === "b", "uno: going counter-clockwise, the seat before plays next");
+  s.currentIdx = 0; s.dir = -1;
+  uno.onLeave(s, "a", 0);
+  ok(s.order[s.currentIdx] === "d", "uno: the wrap-around works too");
+}
+
+// 18. The largest table still opens on a number (this could loop forever).
+{
+  const ids = Array.from({ length: 10 }, (_, i) => `p${i}`);
+  let good = true;
+  for (let i = 0; i < 300; i++) good &&= top(fresh(ids, { startingHand: 10 })).kind === "num";
+  ok(good, "uno: ten players with ten cards each always get a legal opening");
+}
+
+// 19. Absent player and absent host.
+{
+  const s = fresh(["a", "b"], { scoreTarget: 500 });
+  const who = s.order[s.currentIdx];
+  const before = s.hands[who].length;
+  uno.tick(s, (uno.view(s) as any).turnDeadline);
+  ok(s.hands[who].length === before + 1 && s.order[s.currentIdx] !== who, "uno: an absent player draws and passes");
+  s.currentIdx = 0; s.phase = "play"; s.pendingDraw = 0;
+  s.discard = [card("red", "num", 5, "top")]; s.currentColor = "red";
+  s.hands.a = [card("red", "num", 9, "a1")]; s.hands.b = [card("blue", "num", 4, "b1")];
+  uno.action(s, "a", { type: "play", cardId: "a1" }, A);
+  ok(s.phase === "roundOver", "uno: scoreboard shown");
+  uno.tick(s, (uno.view(s) as any).turnDeadline);
+  ok(s.phase === "play" && s.round === 2, "uno: the next round starts without the host");
+}
+
 console.log(`\n🎉 All ${pass} uno checks passed.`);

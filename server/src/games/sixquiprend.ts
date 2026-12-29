@@ -2,7 +2,8 @@
 // "bull head" penalties. Every turn all players secretly pick a card; cards are
 // then placed left-to-right in ascending order onto four rows. Lay the 6th card
 // in a row and you scoop its 5 cards (their bulls). Play a card lower than every
-// row and you must take a whole row of your choice. Fewest bulls wins.
+// row and you must take a whole row of your choice. Fewest bulls wins, after one
+// round or, if the host set a target, once someone's total reaches it.
 
 import type { Player } from "../../../shared/src/types.js";
 import {
@@ -13,22 +14,45 @@ import {
   type SixQuiPrendView,
   type SixTurnEntry,
 } from "../../../shared/src/games.js";
+import {
+  sanitizeScoreTarget,
+  SIX_TARGETS,
+  type MatchInfo,
+  type ScoreTargetSettings,
+} from "../../../shared/src/settings.js";
 import type { ActionContext, GameEngine } from "./engine.js";
+import { bankRound, lowest, newMatch } from "./match.js";
+import { NEXT_ROUND_MS } from "./turnClock.js";
 
 const HAND_SIZE = 10;
 const ROWS = 4;
 const ROW_LIMIT = 5; // a 6th card scoops the row
+/** Once half the table has picked, the others get this long before the server
+ *  plays a random card for them. No clock runs before that. */
+const STRAGGLER_MS = 45_000;
+/** Time to pick a row to take; then the cheapest one is taken. */
+const TAKE_ROW_MS = 30_000;
+/** Clients replay the last turn card by card before showing the round's scores. */
+const REPLAY_MS = 700;
 
 interface SixState {
   rows: number[][];
   hands: Record<string, number[]>;
   chosen: Record<string, number | null>;
+  /** Bull heads taken this round. */
   bulls: Record<string, number>;
+  match: MatchInfo;
   order: string[];
+  /** "done" without `over` = between two rounds. */
   phase: "choosing" | "takeRow" | "done";
   /** Cards still to resolve this turn, ascending. */
   queue: { pid: string; card: number }[];
   pending: { playerId: string; card: number } | null;
+  /** Everything revealed this turn, ascending. */
+  turnCards: { playerId: string; card: number }[];
+  /** End of the current countdown, or null when none runs. */
+  deadline: number | null;
+  duration: number;
   lastTurn: SixTurnEntry[];
   /** Rows snapshot captured at the start of the current resolution (for replay). */
   lastStartRows: number[][];
@@ -36,6 +60,7 @@ interface SixState {
   totalTurns: number;
   over: boolean;
   winnerId: string | null;
+  winnerIds: string[];
 }
 
 function shuffled(n: number): number[] {
@@ -64,38 +89,15 @@ function pickRow(rows: number[][], card: number): number {
 }
 
 export const sixQuiPrend: GameEngine<SixState> = {
-  init(players: Player[]): SixState {
-    const deck = shuffled(104);
+  init(players: Player[], _now, opts): SixState {
     const order = players.map((p) => p.id);
-    const hands: Record<string, number[]> = {};
-    const chosen: Record<string, number | null> = {};
-    const bulls: Record<string, number> = {};
-    for (const id of order) {
-      hands[id] = deck.splice(0, HAND_SIZE).sort((a, b) => a - b);
-      chosen[id] = null;
-      bulls[id] = 0;
-    }
-    const rows = Array.from({ length: ROWS }, () => [deck.pop()!]);
-    return {
-      rows,
-      hands,
-      chosen,
-      bulls,
-      order,
-      phase: "choosing",
-      queue: [],
-      pending: null,
-      lastTurn: [],
-      lastStartRows: [],
-      turn: 1,
-      totalTurns: HAND_SIZE,
-      over: false,
-      winnerId: null,
-    };
+    const { scoreTarget } = sanitizeScoreTarget((opts?.settings as Partial<ScoreTargetSettings>) ?? {}, SIX_TARGETS);
+    return { ...deal(order), order, match: newMatch(order, scoreTarget), over: false, winnerId: null, winnerIds: [] };
   },
 
-  action(state, playerId, action: GameAction, _ctx: ActionContext): boolean {
+  action(state, playerId, action: GameAction, ctx: ActionContext): boolean {
     if (state.over) return false;
+    if (action.type === "next") return ctx.isHost && nextRound(state);
     const a = action as SixQuiPrendAction;
 
     if (a.type === "choose") {
@@ -103,7 +105,8 @@ export const sixQuiPrend: GameEngine<SixState> = {
       if (!state.order.includes(playerId)) return false;
       if (!state.hands[playerId]?.includes(a.card)) return false;
       state.chosen[playerId] = a.card;
-      if (state.order.every((id) => state.chosen[id] != null)) beginResolve(state);
+      if (state.order.every((id) => state.chosen[id] != null)) beginResolve(state, ctx.now);
+      else updateStragglerClock(state, ctx.now);
       return true;
     }
 
@@ -113,51 +116,66 @@ export const sixQuiPrend: GameEngine<SixState> = {
       if (state.phase !== "choosing") return false;
       if (state.chosen[playerId] == null) return false;
       state.chosen[playerId] = null;
+      updateStragglerClock(state, ctx.now);
       return true;
     }
 
     if (a.type === "takeRow") {
       if (state.phase !== "takeRow" || state.pending?.playerId !== playerId) return false;
-      if (a.rowIndex < 0 || a.rowIndex >= state.rows.length) return false;
+      if (!state.rows[a.rowIndex]) return false;
       takeRow(state, playerId, a.rowIndex, state.pending.card);
-      state.pending = null;
-      resolveQueue(state);
+      resolveQueue(state, ctx.now);
       return true;
     }
 
     return false;
   },
 
-  tick: () => false,
+  tick(state, now): boolean {
+    if (state.over || state.deadline == null || now < state.deadline) return false;
+    if (state.phase === "done") return nextRound(state);
+    if (state.phase === "takeRow" && state.pending) {
+      takeRow(state, state.pending.playerId, cheapestRow(state), state.pending.card);
+      resolveQueue(state, now);
+      return true;
+    }
+    // Play a random card for whoever is still missing.
+    for (const id of state.order) {
+      const hand = state.hands[id];
+      if (state.chosen[id] == null) state.chosen[id] = hand[Math.floor(Math.random() * hand.length)];
+    }
+    beginResolve(state, now);
+    return true;
+  },
 
-  onLeave(state, playerId): boolean {
+  onLeave(state, playerId, now): boolean {
     if (state.over) return false;
     if (!state.order.includes(playerId)) return false;
 
     // If the player who owed a row choice leaves, auto-take the cheapest row.
-    if (state.phase === "takeRow" && state.pending?.playerId === playerId) {
-      const cheapest = state.rows
-        .map((r, i) => ({ i, b: sumBulls(r) }))
-        .sort((x, y) => x.b - y.b)[0].i;
-      takeRow(state, playerId, cheapest, state.pending.card);
-      state.pending = null;
-    }
+    if (state.pending?.playerId === playerId)
+      takeRow(state, playerId, cheapestRow(state), state.pending.card);
 
     state.order = state.order.filter((id) => id !== playerId);
     delete state.hands[playerId];
     delete state.chosen[playerId];
-
-    if (state.order.length === 0) {
-      state.over = true;
-      return true;
-    }
     // Their pending pick (if any) is dropped from the queue.
     state.queue = state.queue.filter((q) => q.pid !== playerId);
 
+    // Nobody left to play against → the last one seated wins.
+    if (state.order.length < 2) {
+      if (state.phase !== "done") bankRound(state.match, state.order, state.bulls);
+      finish(state);
+      return true;
+    }
+    if (state.phase === "done") return true; // between rounds: nothing to resume
     if (state.phase === "takeRow") {
-      resolveQueue(state);
-    } else if (state.phase === "choosing" && state.order.every((id) => state.chosen[id] != null)) {
-      beginResolve(state);
+      // Someone else may still owe a row choice: only resume if nobody does.
+      if (!state.pending) resolveQueue(state, now);
+    } else if (state.order.every((id) => state.chosen[id] != null)) {
+      beginResolve(state, now);
+    } else {
+      updateStragglerClock(state, now);
     }
     return true;
   },
@@ -170,22 +188,66 @@ export const sixQuiPrend: GameEngine<SixState> = {
 
 /* ── internals ─────────────────────────────────────────────────────────────── */
 
-function beginResolve(state: SixState) {
+/** Everything that starts over with each round. */
+function deal(order: string[]): Omit<SixState, "order" | "match" | "over" | "winnerId" | "winnerIds"> {
+  const deck = shuffled(104);
+  return {
+    hands: Object.fromEntries(order.map((id) => [id, deck.splice(0, HAND_SIZE).sort((a, b) => a - b)])),
+    rows: Array.from({ length: ROWS }, () => [deck.pop()!]),
+    chosen: Object.fromEntries(order.map((id) => [id, null])),
+    bulls: Object.fromEntries(order.map((id) => [id, 0])),
+    phase: "choosing",
+    queue: [],
+    pending: null,
+    turnCards: [],
+    deadline: null,
+    duration: 0,
+    lastTurn: [],
+    lastStartRows: [],
+    turn: 1,
+    totalTurns: HAND_SIZE,
+  };
+}
+
+function nextRound(state: SixState): boolean {
+  if (state.phase !== "done" || state.over) return false;
+  Object.assign(state, deal(state.order));
+  state.match.round += 1;
+  return true;
+}
+
+const cheapestRow = (state: SixState): number =>
+  state.rows.map((r, i) => ({ i, b: sumBulls(r) })).sort((x, y) => x.b - y.b)[0].i;
+
+/** Start the countdown once half the table has picked; drop it if picks are
+ *  taken back below that. A running countdown is never extended. */
+function updateStragglerClock(state: SixState, now: number) {
+  const picked = state.order.filter((id) => state.chosen[id] != null).length;
+  if (picked * 2 < state.order.length) state.deadline = null;
+  else if (state.deadline == null) {
+    state.deadline = now + STRAGGLER_MS;
+    state.duration = STRAGGLER_MS;
+  }
+}
+
+function beginResolve(state: SixState, now: number) {
+  state.deadline = null;
   // Snapshot the table before any card lands - the client replays from here.
   state.lastStartRows = state.rows.map((r) => [...r]);
   state.queue = state.order
     .map((pid) => ({ pid, card: state.chosen[pid]! }))
     .sort((x, y) => x.card - y.card);
+  state.turnCards = state.queue.map(({ pid, card }) => ({ playerId: pid, card }));
   // Remove chosen cards from hands, clear selections.
   for (const { pid, card } of state.queue) {
     state.hands[pid] = state.hands[pid].filter((c) => c !== card);
   }
   for (const id of state.order) state.chosen[id] = null;
   state.lastTurn = [];
-  resolveQueue(state);
+  resolveQueue(state, now);
 }
 
-function resolveQueue(state: SixState) {
+function resolveQueue(state: SixState, now: number) {
   while (state.queue.length) {
     const { pid, card } = state.queue[0];
     const target = pickRow(state.rows, card);
@@ -194,6 +256,8 @@ function resolveQueue(state: SixState) {
       state.queue.shift();
       state.pending = { playerId: pid, card };
       state.phase = "takeRow";
+      state.deadline = now + TAKE_ROW_MS;
+      state.duration = TAKE_ROW_MS;
       return;
     }
     state.queue.shift();
@@ -208,7 +272,7 @@ function resolveQueue(state: SixState) {
       state.lastTurn.push({ playerId: pid, card, rowIndex: target, tookRow: false, gained: 0 });
     }
   }
-  endTurn(state);
+  endTurn(state, now);
 }
 
 function takeRow(state: SixState, pid: string, rowIndex: number, card: number) {
@@ -216,22 +280,35 @@ function takeRow(state: SixState, pid: string, rowIndex: number, card: number) {
   state.bulls[pid] += gained;
   state.rows[rowIndex] = [card];
   state.lastTurn.push({ playerId: pid, card, rowIndex, tookRow: true, gained });
+  state.pending = null;
+  state.deadline = null;
 }
 
-function endTurn(state: SixState) {
+/** The game is over: lowest total wins (same as the round's score when single). */
+function finish(state: SixState) {
+  state.over = true;
+  state.phase = "done";
+  state.pending = null;
+  state.deadline = null;
+  state.winnerIds = lowest(state.order, state.match.totals);
+  state.winnerId = state.winnerIds[0] ?? null;
+}
+
+function endTurn(state: SixState, now: number) {
   const empty = state.order.every((id) => (state.hands[id]?.length ?? 0) === 0);
-  if (empty || state.turn >= state.totalTurns) {
-    state.over = true;
-    state.phase = "done";
-    state.winnerId =
-      state.order.length > 0
-        ? [...state.order].sort((a, b) => state.bulls[a] - state.bulls[b])[0]
-        : null;
+  state.pending = null;
+  if (!empty && state.turn < state.totalTurns) {
+    state.turn += 1;
+    state.phase = "choosing";
     return;
   }
-  state.turn += 1;
-  state.phase = "choosing";
-  state.pending = null;
+  if (bankRound(state.match, state.order, state.bulls)) {
+    finish(state);
+    return;
+  }
+  state.phase = "done";
+  state.duration = NEXT_ROUND_MS;
+  state.deadline = now + NEXT_ROUND_MS + state.lastTurn.length * REPLAY_MS;
 }
 
 function publicView(state: SixState, viewer: string | null): SixQuiPrendView {
@@ -252,9 +329,15 @@ function publicView(state: SixState, viewer: string | null): SixQuiPrendView {
     youChose: viewer ? state.chosen[viewer] != null : false,
     youChoseCard: viewer ? state.chosen[viewer] ?? null : null,
     pendingPlayerId: state.pending?.playerId ?? null,
+    pendingCard: state.pending?.card ?? null,
+    turnCards: state.turnCards.length ? state.turnCards : undefined,
+    deadline: state.deadline,
+    duration: state.duration,
     lastTurn: state.lastTurn.length ? state.lastTurn : undefined,
     lastStartRows: state.lastStartRows.length ? state.lastStartRows : undefined,
     over: state.over,
     winnerId: state.winnerId,
+    winnerIds: state.winnerIds,
+    match: state.match,
   };
 }

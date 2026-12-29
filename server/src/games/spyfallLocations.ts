@@ -91,6 +91,46 @@ const FR: SpyfallLocation[] = [
     name: "Marché de Noël",
     roles: ["Vendeur de vin chaud", "Père Noël", "Artisan", "Touriste", "Chanteur de chorale", "Agent de sécurité", "Enfant émerveillé", "Vendeur de crêpes", "Photographe"],
   },
+  {
+    name: "Boîte de nuit",
+    roles: ["DJ", "Videur", "Barman", "Fêtard qui a trop bu", "Dame du vestiaire", "Danseur solitaire", "Copine qui veut rentrer", "VIP du carré privé", "Patron de la boîte"],
+  },
+  {
+    name: "Kebab à 3 h du matin",
+    roles: ["Cuisinier", "Étudiant affamé", "Livreur à scooter", "Chauffeur de taxi en pause", "Fêtard sans argent", "Habitué qui raconte sa vie", "Couple qui se dispute", "Caissier", "Végétarien coincé"],
+  },
+  {
+    name: "Mariage",
+    roles: ["Marié", "Mariée", "Témoin stressé", "Tonton bourré", "Belle-mère", "Traiteur", "Photographe", "Ex invité par erreur", "DJ"],
+  },
+  {
+    name: "Festival de musique",
+    roles: ["Chanteur", "Ingénieur du son", "Festivalier couvert de boue", "Vendeur de bière", "Secouriste", "Agent de sécurité", "Bénévole", "Groupie", "Campeur sans tente"],
+  },
+  {
+    name: "Open space de start-up",
+    roles: ["PDG en baskets", "Stagiaire", "Développeur", "Commercial au téléphone", "Responsable du bonheur", "Investisseur en visite", "Freelance", "Livreur de sushis", "Celui qui part à 17 h"],
+  },
+  {
+    name: "Camping",
+    roles: ["Gérant du camping", "Animateur du club enfants", "Campeur bruyant", "Joueur de pétanque", "Touriste néerlandais", "Maître-nageur", "Ado qui s'ennuie", "Vendeur de glaces", "Campeur sans sardines"],
+  },
+  {
+    name: "Commissariat",
+    roles: ["Commissaire", "Inspecteur", "Suspect", "Avocat", "Témoin", "Victime d'un vol de vélo", "Agent d'accueil", "Médecin légiste", "Journaliste"],
+  },
+  {
+    name: "Parc d'attractions",
+    roles: ["Opérateur de manège", "Mascotte", "Enfant perdu", "Parent épuisé", "Visiteur malade", "Vendeur de barbe à papa", "Photographe du grand huit", "Technicien", "Fan de sensations fortes"],
+  },
+  {
+    name: "Salon de coiffure",
+    roles: ["Coiffeur", "Apprenti", "Client bavard", "Cliente en pleine couleur", "Barbier", "Mannequin", "Livreur de shampoing", "Gérant", "Client qui regrette sa coupe"],
+  },
+  {
+    name: "Bateau pirate",
+    roles: ["Capitaine", "Second", "Perroquet", "Mousse", "Prisonnier", "Canonnier", "Cuisinier", "Navigateur", "Moussaillon qui a le mal de mer"],
+  },
 ];
 
 const EN: SpyfallLocation[] = [
@@ -174,6 +214,46 @@ const EN: SpyfallLocation[] = [
     name: "Christmas market",
     roles: ["Mulled-wine seller", "Santa Claus", "Craftsman", "Tourist", "Choir singer", "Security guard", "Amazed kid", "Crêpe seller", "Photographer"],
   },
+  {
+    name: "Nightclub",
+    roles: ["DJ", "Bouncer", "Bartender", "Drunk party-goer", "Cloakroom attendant", "Lonely dancer", "Friend who wants to go home", "VIP", "Club owner"],
+  },
+  {
+    name: "Kebab shop at 3 a.m.",
+    roles: ["Cook", "Starving student", "Delivery rider", "Taxi driver on a break", "Party-goer with no cash", "Regular telling their life story", "Arguing couple", "Cashier", "Trapped vegetarian"],
+  },
+  {
+    name: "Wedding",
+    roles: ["Groom", "Bride", "Stressed best man", "Drunk uncle", "Mother-in-law", "Caterer", "Photographer", "Ex invited by mistake", "DJ"],
+  },
+  {
+    name: "Music festival",
+    roles: ["Singer", "Sound engineer", "Muddy festival-goer", "Beer seller", "First-aider", "Security guard", "Volunteer", "Groupie", "Camper without a tent"],
+  },
+  {
+    name: "Start-up office",
+    roles: ["CEO in sneakers", "Intern", "Developer", "Salesperson on the phone", "Happiness manager", "Visiting investor", "Freelancer", "Sushi delivery rider", "The one who leaves at 5"],
+  },
+  {
+    name: "Campsite",
+    roles: ["Campsite manager", "Kids' club entertainer", "Noisy camper", "Barbecue master", "Dutch tourist", "Lifeguard", "Bored teenager", "Ice cream seller", "Camper who forgot the pegs"],
+  },
+  {
+    name: "Police station",
+    roles: ["Police chief", "Detective", "Suspect", "Lawyer", "Witness", "Stolen-bike victim", "Desk officer", "Forensic doctor", "Journalist"],
+  },
+  {
+    name: "Theme park",
+    roles: ["Ride operator", "Mascot", "Lost child", "Exhausted parent", "Queasy visitor", "Candyfloss seller", "Roller coaster photographer", "Technician", "Thrill seeker"],
+  },
+  {
+    name: "Hair salon",
+    roles: ["Hairdresser", "Apprentice", "Chatty customer", "Customer mid-dye", "Barber", "Model", "Shampoo delivery person", "Manager", "Customer who regrets the haircut"],
+  },
+  {
+    name: "Pirate ship",
+    roles: ["Captain", "First mate", "Parrot", "Cabin boy", "Prisoner", "Gunner", "Cook", "Navigator", "Seasick sailor"],
+  },
 ];
 
 const BANKS: Record<Language, SpyfallLocation[]> = { fr: FR, en: EN };
@@ -188,3 +268,6 @@ export function pickLocation(language: Language): SpyfallLocation {
   const bank = BANKS[language];
   return bank[Math.floor(Math.random() * bank.length)];
 }
+
+/** The raw banks, for content checks in tests. */
+export const spyfallBank = (language: Language): readonly SpyfallLocation[] => BANKS[language];

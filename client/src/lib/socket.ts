@@ -10,7 +10,9 @@ export type PebbleSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
 /** Single shared connection. Socket.IO handles reconnection automatically. */
 export const socket: PebbleSocket = io(SERVER_URL, {
   autoConnect: true,
-  transports: ["websocket"],
+  // WebSocket first; some office / school networks block it, so fall back.
+  transports: ["websocket", "polling"],
+  tryAllTransports: true,
   reconnectionDelay: 400,
   reconnectionDelayMax: 4000,
 });

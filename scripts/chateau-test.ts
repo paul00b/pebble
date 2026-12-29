@@ -1,5 +1,5 @@
 // Deterministic unit tests for Château Combo. No server/network needed.
-import { chateau } from "../server/src/games/chateau.js";
+import { chateau, CHATEAU_TURN_MS } from "../server/src/games/chateau.js";
 import {
   CHATEAU_CARDS,
   CHATEAU_SHIELDS,
@@ -306,6 +306,99 @@ function finalizeWith(preset: (string | null)[], ninth: string, deck: "castle" |
   }
   pass++;
   console.log(`✅ ch: all ${CHATEAU_CARDS.length} cards buy, resolve and score cleanly`);
+}
+
+// L. The Messenger can't be sent to an exhausted row, where nothing can be taken.
+{
+  const s = fresh("a", "b");
+  s.market.castle = [null, null, null];
+  ok(!chateau.action(s, "a", { type: "messenger" }, P) && s.players.a.keys === 2,
+    "ch: no key is spent moving to an empty row");
+  ok(!chateau.action(s, "a", { type: "buy", index: 0, x: "0", y: 0 } as any, P), "ch: junk coordinates are refused");
+}
+
+// M. The view announces live scores and the exact outcome of every option.
+{
+  const s = fresh("a", "b");
+  // Row: Duchesse (8 pts on the top row), Bouffon (2 per crown around), Reine (too expensive).
+  s.messenger = "castle";
+  s.market.castle = ["duchesse", "bouffon", "reine"];
+  s.players.a.gold = 5;
+  s.players.a.cells = [cardCell("doyenne", 0, 0)];
+  s.players.a.placed = 1;
+  const before = JSON.stringify(s);
+  const v: any = chateau.view(s);
+  ok(JSON.stringify(s) === before, "ch: previews never touch the real state");
+  ok(v.live.a.total === 2 && v.live.b.total === 2, "ch: live totals are out from the start (2 keys)");
+  ok(v.options.map((o: any) => o.index).join() === "0,1,-1", "ch: options list what's affordable, plus face-down");
+  const [duchess, jester, hidden] = v.options;
+  const at = (o: any, x: number, y: number) => o.spots.find((p: any) => p.x === x && p.y === y);
+  ok(duchess.spots.length === 4 && hidden.spots.length === 4, "ch: every legal slot is previewed");
+  ok(at(duchess, 0, -1).card === 8 && at(duchess, 0, 1).card === 0, "ch: position points depend on the slot");
+  ok(at(duchess, 0, -1).total === 10, "ch: the change of total counts the keys won too");
+  ok(jester.gold === 6 && at(jester, 1, 0).card === 4, "ch: gold gained and neighbour points are exact");
+  ok(at(hidden, 1, 0).total === 2 && hidden.gold === 6, "ch: face-down brings its 2 keys");
+
+  // The promise must match what really happens, for every card of a random game.
+  const g = fresh("a", "b", "c");
+  let checked = 0;
+  while (g.phase === "playing") {
+    const me = g.order[g.turnIdx];
+    const view: any = chateau.view(g);
+    const o = view.options[Math.floor(Math.random() * view.options.length)];
+    const spot = o.spots[Math.floor(Math.random() * o.spots.length)];
+    const index = o.index >= 0 ? o.index : g.market[g.messenger].findIndex(Boolean);
+    const gold = g.players[me].gold;
+    if (!chateau.action(g, me, { type: "buy", index, x: spot.x, y: spot.y, faceDown: o.index < 0 }, P)) break;
+    const after = (chateau.view(g) as any).live[me];
+    if (after.total !== view.live[me].total + spot.total) break;
+    if (g.players[me].gold !== gold - o.cost + o.gold) break;
+    checked++;
+  }
+  ok(checked === 27 && g.phase === "over", "ch: a full random game matches its previews move by move");
+  ok(JSON.stringify((chateau.view(g) as any).live) === JSON.stringify(g.scores), "ch: live scores end as the final scores");
+}
+
+// N. A spent key is announced, then forgotten after the next purchase.
+{
+  const s = fresh("a", "b");
+  chateau.action(s, "a", { type: "messenger" }, P);
+  ok(s.lastKey.kind === "messenger" && s.lastKey.deck === "castle", "ch: the table sees the Messenger move");
+  chateau.action(s, "a", { type: "refresh" }, P);
+  ok(s.lastKey.kind === "refresh" && s.players.a.keys === 0, "ch: the table sees the row change");
+  chateau.action(s, "a", { type: "buy", index: 0, x: 0, y: 0, faceDown: true }, P);
+  ok(s.lastKey === null, "ch: a purchase replaces that news");
+}
+
+// O. An absent player can't freeze the table.
+{
+  const s = fresh("a", "b");
+  const v0: any = chateau.view(s);
+  ok(v0.turnDeadline === 1000 + CHATEAU_TURN_MS && v0.afkIds.length === 0, "ch: 3 minutes on the first turn");
+  ok(!chateau.tick(s, v0.turnDeadline - 1) && s.players.a.placed === 0, "ch: nothing happens before the deadline");
+  ok(chateau.tick(s, v0.turnDeadline), "ch: at the deadline the server plays");
+  ok(s.players.a.cells[0].faceDown && s.players.a.gold === 21 && s.players.a.keys === 4, "ch: it takes a face-down card");
+  const v1: any = chateau.view(s);
+  ok(v1.currentId === "b" && v1.afkIds.join() === "a", "ch: the turn moves on and the absentee is marked");
+  ok(v1.turnDeadline === v0.turnDeadline + CHATEAU_TURN_MS, "ch: the next player gets 3 full minutes");
+
+  // Spending a key shows you're there: the clock starts over.
+  const later = v0.turnDeadline + 60_000;
+  chateau.action(s, "b", { type: "refresh" }, { now: later, isHost: false });
+  ok((chateau.view(s) as any).turnDeadline === later + CHATEAU_TURN_MS, "ch: using a key restarts the 3 minutes");
+  chateau.action(s, "b", { type: "buy", index: 0, x: 0, y: 0, faceDown: true }, { now: later, isHost: false });
+  ok((chateau.view(s) as any).turnDeadline < later + 60_000, "ch: a known absentee gets a short turn");
+  chateau.action(s, "a", { type: "buy", index: 0, x: 1, y: 0, faceDown: true }, { now: later + 5, isHost: false });
+  ok((chateau.view(s) as any).afkIds.length === 0, "ch: playing clears the absent mark");
+
+  // Nobody home at all: the game still ends by itself.
+  let now = later, guard = 0;
+  while (s.phase === "playing" && guard++ < 50) {
+    now = (chateau.view(s) as any).turnDeadline;
+    chateau.tick(s, now);
+  }
+  ok(s.phase === "over" && s.order.every((id: string) => s.players[id].placed === 9), "ch: an abandoned table finishes on its own");
+  ok((chateau.view(s) as any).turnDeadline === 0, "ch: no clock once it's over");
 }
 
 console.log(`\nChâteau Combo: all ${pass} checks passed.`);

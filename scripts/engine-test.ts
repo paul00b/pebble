@@ -1,12 +1,8 @@
 // Deterministic unit tests for the game engines, driving time by hand.
-import { createRequire } from "node:module";
-import { bombParty } from "../server/src/games/bombparty.js";
+import { bombParty, FUSE_GRACE_MS } from "../server/src/games/bombparty.js";
 import { petitBac } from "../server/src/games/petitbac.js";
-import { normalize } from "../server/src/games/dictionary.js";
-import { BOMB_BONUS_ALPHABET } from "../shared/src/settings.js";
-
-const require = createRequire(import.meta.url);
-const FR: string[] = require("an-array-of-french-words");
+import { exampleWords, judgeWord, normalize, randomPrompt } from "../server/src/games/dictionary.js";
+import { BOMB_BONUS_ALPHABET, BOMB_DIFFICULTIES } from "../shared/src/settings.js";
 
 let pass = 0;
 function ok(cond: unknown, msg: string) {
@@ -21,98 +17,170 @@ function ok(cond: unknown, msg: string) {
 const players = (...ids: string[]) =>
   ids.map((id) => ({ id, name: id, avatar: "🦊", color: "#fff", isHost: false, connected: true, joinedAt: 0 }));
 
-function frWordWith(prompt: string): string {
-  const p = normalize(prompt);
-  for (const w of FR) {
-    const n = normalize(w);
-    if (n.length >= 3 && n.includes(p)) return n;
+// ── Bomb Party: dictionary ─────────────────────────────────────────────────
+{
+  const refusedFrom = (lang: "fr" | "en", list: string) =>
+    list.split(",").map((w) => w.trim()).filter((w) => !judgeWord(lang, w, "").ok).join(", ");
+  const acceptedFrom = (lang: "fr" | "en", list: string) =>
+    list.split(",").map((w) => w.trim()).filter((w) => judgeWord(lang, w, "").ok).join(", ");
+  const allPass = (lang: "fr" | "en", label: string, list: string) => {
+    const refused = refusedFrom(lang, list);
+    ok(refused === "", `dico ${lang}: ${label}${refused && ` - refused: ${refused}`}`);
+  };
+
+  ok(normalize("Cœur") === "coeur" && normalize("ex æquo") === "exaequo", "dico: ligatures are unfolded");
+  allPass("fr", "ligatures either way", "cœur, coeur, sœur, soeur, œuf, œufs, bœuf, œil, nœud, œuvre, vœux, ex æquo");
+  allPass("fr", "everyday words", "chat, chien, maison, école, garçon, fenêtre, été, noël, hiver, voiture, travail, bonjour, merci");
+  allPass("fr", "conjugations, plurals, feminines", "mangeront, finissais, aille, soyez, chevaux, travaux, heureuse, belles, chanteuses, prises, voudriez");
+  allPass("fr", "compounds, however they're typed", "porte-monnaie, porte monnaie, PORTE-MONNAIE, arc-en-ciel, arc en ciel, aujourd'hui, aujourd’hui, rendez-vous, grand-mère, week-end, pomme de terre, peut-être");
+  allPass("fr", "elisions and clitics", "l'arbre, l’école, d'accord, qu'elle, j'aime, excusez-moi, donne-le-moi, allez-y, est-ce, ex-femme");
+  allPass("fr", "recent words and slang", "smartphone, selfie, covid, podcast, télétravail, streamer, tiktok, wesh, meuf, relou, chelou, kiffer, bolosse, poto, crush, tuto");
+  allPass("fr", "places and first names", "France, Paris, Marseille, Lyon, Espagne, États-Unis, Côte d'Ivoire, Moscou, New York, Le Havre, Julie, Thomas, Camille");
+  allPass("en", "everyday words", "cat, house, running, children, mice, better, thought, colour, color, organise, organize, people, wouldn't, don't, dog's");
+  allPass("en", "compounds and recent words", "ice cream, t-shirt, old-fashioned, mother-in-law, selfie, podcast, emoji, vegan, covid, livestream, goin'");
+  allPass("en", "places and first names", "France, London, New York, Texas, Japan, Emily, Michael");
+
+  const wrong = "blorptique, azertyuiop, chatte-chien-loup, manjer, mésonge, xxxxx, chat chien, la maison rouge";
+  ok(acceptedFrom("fr", wrong) === "", `dico fr: made-up words are refused ${acceptedFrom("fr", wrong)}`);
+  const wrongEn = "blorptic, qwertyuiop, runned, zzzzz, catdog, houze";
+  ok(acceptedFrom("en", wrongEn) === "", `dico en: made-up words are refused ${acceptedFrom("en", wrongEn)}`);
+
+  const why = (w: string, p: string, lang: "fr" | "en" = "fr") => {
+    const v = judgeWord(lang, w, p);
+    return v.ok ? "ok" : v.reason;
+  };
+  ok(why("os", "OS") === "short", "dico: under three letters → short");
+  ok(why("chien", "CHA") === "syllable", "dico: real word without the syllable → syllable");
+  ok(why("blorptique", "TIQ") === "unknown", "dico: not a word → unknown");
+  ok(why("birthday", "DAY") === "otherLanguage", "dico: English word in a French room → otherLanguage");
+  ok(why("boulangerie", "RIE", "en") === "otherLanguage", "dico: French word in an English room → otherLanguage");
+  ok(why("l'arbre", "LAR") === "syllable", "dico: the syllable must be in the word, not the elision");
+  ok(why("porte-monnaie", "TEM") === "ok", "dico: a syllable may straddle a hyphen");
+
+  for (const lang of ["fr", "en"] as const) {
+    for (const { key, minWords } of BOMB_DIFFICULTIES) {
+      const drawn = Array.from({ length: 300 }, () => randomPrompt(lang, minWords));
+      const examples = drawn.map((p) => exampleWords(lang, p, new Set(), 3));
+      ok(examples.every((e) => e.length === 3), `dico ${lang}: every ${key} syllable has 3 everyday examples`);
+      ok(drawn.every((p, i) => examples[i].every((w) => judgeWord(lang, w, p).ok)),
+        `dico ${lang}: ${key} examples would all have been accepted`);
+    }
   }
-  throw new Error("no FR word for prompt " + prompt);
 }
 
-// ── Bomb Party ─────────────────────────────────────────────────────────────
+// ── Bomb Party: engine ─────────────────────────────────────────────────────
 {
-  const s: any = bombParty.init(players("a", "b", "c"), 1000, { language: "fr" });
-  ok(s.current === "a" && s.order.length === 3, "bomb: starts with player a, 3 in order");
+  const at = (now: number) => ({ now, isHost: false });
+  const submit = (s: any, id: string, word: string, now: number) =>
+    bombParty.action(s, id, { type: "submit", word }, at(now));
+  /** An everyday word that solves the current syllable and is still free. */
+  const answer = (s: any): string => exampleWords(s.language, s.prompt, s.used, 1)[0];
+  const blow = (s: any) => bombParty.tick(s, s.deadline + FUSE_GRACE_MS);
+  const start = (ids: string[], settings = {}, now = 0): any =>
+    bombParty.init(players(...ids), now, { language: "fr", settings });
+
+  const s = start(["a", "b", "c"], {}, 1000);
+  ok(s.current === "a" && s.order.length === 3, "bomb: starts with the first seat, 3 in order");
   ok(s.lives.a === 2 && s.lives.b === 2, "bomb: everyone starts with 2 lives");
 
-  // Wrong player can't submit.
-  ok(bombParty.action(s, "b", { type: "submit", word: "xyz" }, { now: 1100, isHost: false }) === false ||
-     s.current === "a", "bomb: non-current player's submit is ignored");
+  ok(submit(s, "b", answer(s), 1100) === false && s.current === "a", "bomb: non-current player's submit is ignored");
+  ok(bombParty.action(s, "a", { type: "submit" } as any, at(1100)) === false &&
+     bombParty.action(s, "a", { type: "type", value: 3 } as any, at(1100)) === false, "bomb: malformed actions are ignored");
+  ok(submit(s, "a", "  !! ", 1100) === false, "bomb: a submit without any letter is ignored");
 
-  // Invalid word: stays current, flags invalid.
-  bombParty.action(s, "a", { type: "submit", word: "zzzzzq" }, { now: 1100, isHost: false });
-  ok(s.current === "a" && s.lastEvent.type === "invalid", "bomb: invalid word rejected, turn stays");
+  // Each refusal says why, and never costs the turn.
+  s.prompt = "CHA";
+  const refusal = (word: string) => {
+    submit(s, "a", word, 1100);
+    return `${s.current}:${s.lastEvent.type}:${s.lastEvent.reason}`;
+  };
+  ok(refusal("ch") === "a:invalid:short", "bomb: too short is flagged");
+  ok(refusal("maison") === "a:invalid:syllable", "bomb: missing syllable is flagged");
+  ok(refusal("chablorp") === "a:invalid:unknown", "bomb: unknown word is flagged");
+  ok(refusal("chairman") === "a:invalid:otherLanguage", "bomb: other language is flagged");
+  ok(s.lastEvent.syllable === "CHA" && s.lastEvent.word === "chairman", "bomb: refusal carries word + syllable");
 
-  // Valid word containing the prompt: passes the bomb to b.
-  const word = frWordWith(s.prompt);
-  bombParty.action(s, "a", { type: "submit", word }, { now: 1200, isHost: false });
-  ok(s.current === "b" && s.lastEvent.type === "valid", `bomb: valid word "${word}" passed bomb a→b`);
+  // Valid word: passes the bomb, with the matched span in the typed spelling.
+  submit(s, "a", " Château ", 1200);
+  ok(s.current === "b" && s.lastEvent.type === "valid" && s.lastEvent.word === "Château", "bomb: valid word passes the bomb a→b");
+  ok(s.lastEvent.match.join() === "0,3", "bomb: valid event locates the syllable");
+  s.prompt = "CHA";
+  submit(s, "b", "chateau", 1250);
+  ok(s.current === "b" && s.lastEvent.type === "used" && s.lastEvent.reason === "used", "bomb: reused word rejected, accents or not");
+  s.prompt = "COE";
+  submit(s, "b", "l’écœurement", 1260);
+  ok(s.lastEvent.type === "valid" && s.lastEvent.match.join() === "3,5", "bomb: match span survives ligatures and elisions");
+  s.current = "b"; s.prompt = "TEM";
+  submit(s, "b", "porte-monnaie", 1300);
+  ok(s.lastEvent.type === "valid" && s.lastEvent.word.slice(...s.lastEvent.match) === "te-m", "bomb: match span covers a hyphen");
 
-  // Reused word is rejected.
-  const wb = frWordWith(s.prompt);
-  if (normalize(wb) === normalize(word)) {
-    bombParty.action(s, "b", { type: "submit", word }, { now: 1250, isHost: false });
-    ok(s.lastEvent.type === "used", "bomb: reused word rejected");
-  } else {
-    pass++; console.log("✅ bomb: (skipped reuse check, distinct prompt word)");
+  // Explosion: only after the grace delay, and a last-instant word still counts.
+  const g = start(["a", "b"]);
+  ok(bombParty.tick(g, g.deadline) === false, "bomb: no explosion within the latency grace");
+  submit(g, "a", answer(g), g.deadline + FUSE_GRACE_MS - 1);
+  ok(g.current === "b" && g.lives.a === 2, "bomb: a word landing just after the deadline is saved");
+  const stuck = g.prompt;
+  blow(g);
+  ok(g.lives.b === 1 && g.lastEvent.type === "explode" && g.lastEvent.syllable === stuck, "bomb: explosion costs a life");
+  ok(g.current === "a" && g.prompt === stuck && (bombParty.view(g) as any).syllableAge === 1, "bomb: unsolved syllable stays for the next player");
+  ok(!g.missed, "bomb: examples stay hidden while the syllable is in play");
+  blow(g);
+  ok(g.prompt !== stuck && g.promptAge === 0, "bomb: syllable retired after syllableMaxAge explosions");
+  ok(g.missed.syllable === stuck && g.missed.playerId === "a" && g.missed.examples.length === 3, "bomb: retired syllable reveals examples");
+
+  // Solving an inherited syllable reveals examples too (minus the one played).
+  const r = start(["a", "b"], { startLives: 3 });
+  const hard = r.prompt;
+  blow(r);
+  const solved = answer(r);
+  submit(r, "b", solved, r.fuseStart + 10);
+  ok(r.missed?.syllable === hard && r.missed.playerId === "a" && !r.missed.examples.includes(solved), "bomb: examples come once someone solves it");
+
+  // Fuse: identical for everyone within a lap, tighter each lap, floor kept.
+  const f = start(["a", "b", "c"], { minTurnSec: 6 });
+  const fuses: number[] = [];
+  for (let i = 0; i < 90; i++) {
+    fuses.push(f.deadline - f.fuseStart);
+    submit(f, f.current, answer(f), f.fuseStart + 1000);
   }
+  ok(fuses.every((v, i) => v === fuses[i - (i % 3)]), "bomb: same fuse for everyone within a lap");
+  ok(fuses[3] < fuses[0] && fuses[89] < fuses[3], "bomb: fuse tightens lap after lap");
+  ok(Math.min(...fuses) >= 6_000, "bomb: fuse never goes under the guaranteed minimum");
+  blow(f);
+  ok(f.deadline - f.fuseStart === fuses[0], "bomb: fuse relaxes after an explosion");
+  ok(new Set(f.recentPrompts).size === f.recentPrompts.length, "bomb: no syllable repeated in the recent past");
 
-  // Explosion: tick past the deadline → current loses a life, bomb moves on.
-  const before = s.lives[s.current];
-  const holder = s.current;
-  bombParty.tick(s, s.deadline + 1);
-  ok(s.lives[holder] === before - 1, "bomb: explosion costs the holder a life");
-  ok(s.lastEvent.type === "explode", "bomb: explosion event emitted");
+  // Win condition, elimination order and end-of-game stats.
+  const e = start(["x", "y", "z"], { startLives: 1 });
+  submit(e, "x", answer(e), 1500);
+  ok((bombParty.view(e) as any).stats === undefined, "bomb: stats stay off the wire during play");
+  blow(e); blow(e);
+  const end: any = bombParty.view(e);
+  ok(end.over && end.winnerId === "x" && end.eliminated.join() === "y,z", "bomb: last player standing wins, eliminations in order");
+  ok(end.stats.x.words === 1 && end.stats.x.longest !== "" && end.stats.x.fastestMs === 1500, "bomb: stats count words, longest and fastest");
+  ok(end.stats.y.explosions === 1 && end.missed.examples.length > 0, "bomb: final explosion still reveals examples");
 
-  // Win condition: 2 players each on their last life → one explosion ends it.
-  const s2: any = bombParty.init(players("x", "y"), 0, { language: "fr" });
-  s2.lives.x = 1; s2.lives.y = 1;
-  while (!s2.over) bombParty.tick(s2, s2.deadline + 1);
-  ok(s2.over && (s2.winnerId === "x" || s2.winnerId === "y"), "bomb: last player standing wins");
+  // Leaving with the bomb in hand passes it on fresh.
+  const l = start(["a", "b", "c"]);
+  bombParty.onLeave(l, "a", 500);
+  ok(l.current === "b" && l.fuseStart === 500, "bomb: holder leaving hands the bomb over with a fresh fuse");
+  bombParty.onLeave(l, "c", 600);
+  ok(l.over && l.winnerId === "b", "bomb: last one left wins");
 
-  // Host-configured rules: starting lives + min turn time honored, baked at init.
-  const s3: any = bombParty.init(players("a", "b"), 0, {
-    language: "fr",
-    settings: { startLives: 4, maxLives: 5, minTurnSec: 8, syllableMaxAge: 3 },
-  });
-  ok(s3.lives.a === 4 && s3.lives.b === 4, "bomb: startLives setting applied");
-  ok(s3.maxLives === 5, "bomb: maxLives setting applied");
-  ok(s3.deadline >= 8_000, "bomb: fuse honors the minimum turn time");
+  // Host-configured rules, clamped and baked in at init.
+  const s3 = start(["a", "b"], { startLives: 4, maxLives: 5, minTurnSec: 8 });
+  ok(s3.lives.a === 4 && s3.maxLives === 5 && s3.deadline >= 8_000, "bomb: host settings applied");
+  const s4 = start(["a", "b"], { startLives: 99, maxLives: 0, minTurnSec: 0 });
+  ok(s4.lives.a === 6 && s4.maxLives >= 6 && s4.deadline >= 1_000, "bomb: out-of-range settings clamped");
 
-  // Out-of-range settings clamp (startLives 99 → 6; maxLives can't fall below startLives).
-  const s4: any = bombParty.init(players("a", "b"), 0, {
-    language: "fr",
-    settings: { startLives: 99, maxLives: 0, minTurnSec: 0 },
-  });
-  ok(s4.lives.a === 6, "bomb: oversized startLives clamped to 6");
-  ok(s4.maxLives >= 6, "bomb: maxLives floored up to startLives");
-  ok(s4.deadline >= 1_000, "bomb: undersized min turn clamped to floor");
-
-  // Minimum-turn floor: a fast pass still guarantees the next holder minTurnSec.
-  const s5: any = bombParty.init(players("a", "b"), 0, {
-    language: "fr",
-    settings: { minTurnSec: 6, syllableMaxAge: 3 },
-  });
-  s5.deadline = 100; // almost no time left on the bomb
-  bombParty.action(s5, "a", { type: "submit", word: frWordWith(s5.prompt) }, { now: 1_000, isHost: false });
-  ok(s5.current === "b" && s5.deadline >= 1_000 + 6_000, "bomb: min-turn floor applied on pass");
-
-  // Syllable aging: maxAge=1 retires the syllable right after a pass.
-  const s6: any = bombParty.init(players("a", "b"), 0, {
-    language: "fr",
-    settings: { syllableMaxAge: 1 },
-  });
-  bombParty.action(s6, "a", { type: "submit", word: frWordWith(s6.prompt) }, { now: 10, isHost: false });
-  ok(s6.promptAge === 0, "bomb: syllable retired after maxAge turns");
-
-  // Alphabet bonus: completing the bonus alphabet grants a (capped) life.
-  const s7: any = bombParty.init(players("a", "b"), 0, { language: "fr" });
-  const holder7 = s7.current;
-  s7.letters[holder7] = new Set(BOMB_BONUS_ALPHABET);
-  bombParty.action(s7, holder7, { type: "submit", word: frWordWith(s7.prompt) }, { now: 10, isHost: false });
-  ok(s7.lives[holder7] === 3 && s7.lastEvent.bonus === true, "bomb: alphabet bonus grants a life");
-  ok(s7.letters[holder7].size === 0, "bomb: alphabet resets after the bonus");
+  // Alphabet bonus: a life, or kept for later when already at the cap.
+  const s7 = start(["a", "b"]);
+  s7.letters.a = new Set(BOMB_BONUS_ALPHABET);
+  submit(s7, "a", answer(s7), 10);
+  ok(s7.lives.a === 3 && s7.lastEvent.bonus === true && s7.letters.a.size === 0, "bomb: alphabet bonus grants a life and resets");
+  s7.letters.b = new Set(BOMB_BONUS_ALPHABET); s7.lives.b = s7.maxLives;
+  submit(s7, "b", answer(s7), 20);
+  ok(s7.lastEvent.bonus === false && s7.letters.b.size === BOMB_BONUS_ALPHABET.length, "bomb: bonus is kept, not wasted, at max lives");
 }
 
 // ── Petit Bac ──────────────────────────────────────────────────────────────

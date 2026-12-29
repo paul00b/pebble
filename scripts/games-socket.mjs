@@ -6,7 +6,7 @@ import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const FR = require("an-array-of-french-words");
 
-const URL = "http://localhost:3001";
+const URL = process.env.PEBBLE_URL ?? `http://localhost:${process.env.PORT ?? 3001}`;
 let pass = 0;
 const ok = (c, m) => { if (!c) { console.error("❌", m); process.exit(1); } pass++; console.log("✅", m); };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -81,6 +81,9 @@ const ident = (name) => ({ sessionId: `gt-${name}-${Math.random().toString(36).s
   const code = created.room.code;
   const aId = created.you;
   await new Promise((r) => b.sock.emit("room:join", { code, identity: ident("Dan") }, r));
+  // Answers can't be locked in before the minimum writing time: drop it to zero.
+  a.sock.emit("room:updateSettings", { game: "petitbac", patch: { minWriteSec: 0 } });
+  await wait(100);
   const started = await new Promise((r) => a.sock.emit("room:start", r));
   ok(started.ok, "petitbac: host started the game");
   await wait(250);

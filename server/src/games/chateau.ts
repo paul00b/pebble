@@ -7,7 +7,8 @@
 // purses, positions, deck sets…).
 //
 // Everything is public information - one shared view, no playerView needed.
-// The game is untimed (tick is a no-op); turns advance on purchases.
+// Turns advance on purchases. The only clock is the AFK safety net (see the
+// export at the bottom): after 3 minutes the server takes a face-down card.
 //
 // Auto-resolved choices (see shared/src/chateauCards.ts) keep the buy atomic:
 // "chez 1 voisin au choix" → best opponent, "OU" → the better side,
@@ -17,11 +18,13 @@ import type { Player } from "../../../shared/src/types.js";
 import type {
   ChateauAction,
   ChateauCell,
+  ChateauOption,
   ChateauPlayerScore,
   ChateauView,
   GameAction,
 } from "../../../shared/src/games.js";
 import type { ActionContext, GameEngine, InitOptions } from "./engine.js";
+import { withTurnClock, type Clocked } from "./turnClock.js";
 import {
   CHATEAU_CARDS,
   CHATEAU_FACEDOWN,
@@ -35,6 +38,8 @@ import {
 } from "../../../shared/src/chateauCards.js";
 
 const GRID = 9; // a full tableau holds nine cards
+/** The densest game of the lot: leave twice the usual time to think. */
+export const CHATEAU_TURN_MS = 180_000;
 
 interface CHPlayer {
   gold: number;
@@ -45,7 +50,7 @@ interface CHPlayer {
   placed: number;
 }
 
-interface CHState {
+interface CHState extends Clocked {
   phase: "playing" | "over";
   order: string[];
   players: Record<string, CHPlayer>;
@@ -55,6 +60,7 @@ interface CHState {
   discards: Record<ChateauDeck, string[]>;
   market: Record<ChateauDeck, (string | null)[]>;
   lastEvent: ChateauView["lastEvent"];
+  lastKey: ChateauView["lastKey"];
   scores: Record<string, ChateauPlayerScore> | null;
   winnerId: string | null;
 }
@@ -106,6 +112,17 @@ function validPlacement(p: CHPlayer, x: number, y: number): boolean {
   const minX = Math.min(b.minX, x), maxX = Math.max(b.maxX, x);
   const minY = Math.min(b.minY, y), maxY = Math.max(b.maxY, y);
   return maxX - minX <= 2 && maxY - minY <= 2;
+}
+
+/** Every legal slot for the next card. */
+function openSlots(p: CHPlayer): { x: number; y: number }[] {
+  if (p.placed === 0) return [{ x: 0, y: 0 }];
+  const b = bbox(p);
+  const out: { x: number; y: number }[] = [];
+  for (let y = b.minY - 1; y <= b.maxY + 1; y++) {
+    for (let x = b.minX - 1; x <= b.maxX + 1; x++) if (validPlacement(p, x, y)) out.push({ x, y });
+  }
+  return out;
 }
 
 /** Face-up cards in a tableau, with their cells. */
@@ -345,24 +362,31 @@ function scoreCard(p: CHPlayer, cell: ChateauCell, b: BBox): number {
   }
 }
 
+/** The score of a tableau as it stands (final once it holds nine cards). */
+function scorePlayer(p: CHPlayer): ChateauPlayerScore {
+  const b = bbox(p);
+  const cells = p.cells.map((cell) => scoreCard(p, cell, b));
+  const cardPts = cells.reduce<number>((sum, v) => sum + v, 0);
+  const keyPts = p.keys; // 1 leftover key = 1 point
+  return { cells, cardPts, keyPts, total: cardPts + keyPts };
+}
+
+const scoreAll = (s: CHState): Record<string, ChateauPlayerScore> =>
+  Object.fromEntries(s.order.map((id) => [id, scorePlayer(s.players[id])]));
+
 function finalize(s: CHState) {
   s.phase = "over";
-  s.scores = {};
+  s.scores = scoreAll(s);
   let bestId: string | null = null;
   let bestTotal = -Infinity;
   let bestGold = -Infinity;
   for (const id of s.order) {
-    const p = s.players[id];
-    const b = bbox(p);
-    const cells = p.cells.map((cell) => scoreCard(p, cell, b));
-    const cardPts = cells.reduce<number>((sum, v) => sum + v, 0);
-    const keyPts = p.keys; // 1 leftover key = 1 point
-    const total = cardPts + keyPts;
-    s.scores[id] = { cells, cardPts, keyPts, total };
+    const { total } = s.scores[id];
+    const { gold } = s.players[id];
     // Ties break on leftover gold, then on seat order.
-    if (total > bestTotal || (total === bestTotal && p.gold > bestGold)) {
+    if (total > bestTotal || (total === bestTotal && gold > bestGold)) {
       bestTotal = total;
-      bestGold = p.gold;
+      bestGold = gold;
       bestId = id;
     }
   }
@@ -389,7 +413,63 @@ const flipMessenger = (s: CHState) => {
   s.messenger = s.messenger === "castle" ? "village" : "castle";
 };
 
-export const chateau: GameEngine<CHState> = {
+const costOf = (p: CHPlayer, card: ChateauCard): number =>
+  Math.max(0, card.cost - (card.deck === "castle" ? p.discountCastle : p.discountVillage));
+
+/** Take slot `index` of the open row, place it and fire its effect. Everything
+ *  but the refill and the end of the turn. The caller has checked it's legal. */
+function takeCard(s: CHState, pid: string, index: number, x: number, y: number, faceDown: boolean) {
+  const p = s.players[pid];
+  const cardId = s.market[s.messenger][index]!;
+  s.market[s.messenger][index] = null; // consumed before the effect looks at the row
+  p.cells.push({ x, y, cardId: faceDown ? null : cardId, faceDown, purse: 0 });
+  p.placed += 1;
+  if (faceDown) {
+    // Resource card: free, no shields, no effect - just gold and keys.
+    p.gold += CHATEAU_FACEDOWN.gold;
+    p.keys += CHATEAU_FACEDOWN.keys;
+    return { cost: 0, gold: CHATEAU_FACEDOWN.gold, keys: CHATEAU_FACEDOWN.keys };
+  }
+  const card = chateauCardById(cardId);
+  const cost = costOf(p, card);
+  p.gold -= cost;
+  return { cost, ...resolveFx(s, pid, card) };
+}
+
+/** What the current player could take, tried for real on a copy of the state.
+ *  Effects don't depend on the slot, so one copy per card is enough. */
+function listOptions(s: CHState): ChateauOption[] {
+  const pid = currentId(s);
+  if (s.phase !== "playing" || !pid) return [];
+  const me = s.players[pid];
+  const slots = openSlots(me);
+  const before = scorePlayer(me).total;
+  const row = s.market[s.messenger];
+
+  const tryOut = (index: number, faceDown: boolean): ChateauOption => {
+    const copy: CHState = structuredClone(s);
+    const result = takeCard(copy, pid, index, slots[0].x, slots[0].y, faceDown);
+    const p = copy.players[pid];
+    const cell = p.cells[p.cells.length - 1];
+    const spots = slots.map(({ x, y }) => {
+      cell.x = x;
+      cell.y = y;
+      const score = scorePlayer(p);
+      return { x, y, card: score.cells[score.cells.length - 1], total: score.total - before };
+    });
+    return { index: faceDown ? -1 : index, ...result, spots };
+  };
+
+  const options: ChateauOption[] = [];
+  row.forEach((id, i) => {
+    if (id && costOf(me, chateauCardById(id)) <= me.gold) options.push(tryOut(i, false));
+  });
+  const any = row.findIndex(Boolean);
+  if (any >= 0) options.push(tryOut(any, true));
+  return options;
+}
+
+const engine: GameEngine<CHState> = {
   init(players: Player[], _now: number, _opts: InitOptions): CHState {
     const decks: Record<ChateauDeck, string[]> = {
       castle: shuffle(CHATEAU_CARDS.filter((c) => c.deck === "castle").map((c) => c.id)),
@@ -405,6 +485,7 @@ export const chateau: GameEngine<CHState> = {
       discards: { castle: [], village: [] },
       market: { castle: [], village: [] },
       lastEvent: null,
+      lastKey: null,
       scores: null,
       winnerId: null,
     };
@@ -430,9 +511,12 @@ export const chateau: GameEngine<CHState> = {
     const p = state.players[pid];
 
     if (a.type === "messenger") {
-      if (p.keys < 1) return false;
+      const other = state.messenger === "castle" ? "village" : "castle";
+      // An exhausted row has nothing to take: moving there could trap the player.
+      if (p.keys < 1 || state.market[other].every((c) => c === null)) return false;
       p.keys -= 1;
       flipMessenger(state);
+      state.lastKey = { playerId: pid, kind: "messenger", deck: state.messenger, at: ctx.now };
       return true;
     }
 
@@ -444,53 +528,25 @@ export const chateau: GameEngine<CHState> = {
         if (id) state.discards[deck].push(id);
       }
       state.market[deck] = [draw(state, deck), draw(state, deck), draw(state, deck)];
+      state.lastKey = { playerId: pid, kind: "refresh", deck, at: ctx.now };
       return true;
     }
 
     if (a.type === "buy") {
+      if (![a.index, a.x, a.y].every(Number.isInteger)) return false;
       if (a.index < 0 || a.index > 2 || !validPlacement(p, a.x, a.y)) return false;
       const deck = state.messenger;
       const cardId = state.market[deck][a.index];
       if (!cardId) return false;
 
-      if (a.faceDown) {
-        // Resource card: free, no shields, no effect - just gold and keys.
-        state.market[deck][a.index] = null; // consumed before refill
-        p.cells.push({ x: a.x, y: a.y, cardId: null, faceDown: true, purse: 0 });
-        p.placed += 1;
-        p.gold += CHATEAU_FACEDOWN.gold;
-        p.keys += CHATEAU_FACEDOWN.keys;
-        state.lastEvent = {
-          playerId: pid,
-          cardId: null,
-          x: a.x,
-          y: a.y,
-          gold: CHATEAU_FACEDOWN.gold,
-          keys: CHATEAU_FACEDOWN.keys,
-          at: ctx.now,
-        };
-      } else {
-        const card = chateauCardById(cardId);
-        const discount = deck === "castle" ? p.discountCastle : p.discountVillage;
-        const cost = Math.max(0, card.cost - discount);
-        if (p.gold < cost) return false;
-        p.gold -= cost;
-        state.market[deck][a.index] = null;
-        p.cells.push({ x: a.x, y: a.y, cardId, faceDown: false, purse: 0 });
-        p.placed += 1;
-        const gained = resolveFx(state, pid, card);
-        // The Messenger moves at the very end of the card's resolution.
-        if (card.switchMessenger) flipMessenger(state);
-        state.lastEvent = {
-          playerId: pid,
-          cardId,
-          x: a.x,
-          y: a.y,
-          gold: gained.gold,
-          keys: gained.keys,
-          at: ctx.now,
-        };
-      }
+      const card = chateauCardById(cardId);
+      const faceDown = !!a.faceDown;
+      if (!faceDown && p.gold < costOf(p, card)) return false;
+      const { gold, keys } = takeCard(state, pid, a.index, a.x, a.y, faceDown);
+      // The Messenger moves at the very end of the card's resolution.
+      if (!faceDown && card.switchMessenger) flipMessenger(state);
+      state.lastEvent = { playerId: pid, cardId: faceDown ? null : cardId, x: a.x, y: a.y, gold, keys, at: ctx.now };
+      state.lastKey = null;
 
       state.market[deck][a.index] = draw(state, deck);
       advanceTurn(state);
@@ -550,9 +606,24 @@ export const chateau: GameEngine<CHState> = {
         village: state.decks.village.length + state.discards.village.length,
       },
       lastEvent: state.lastEvent,
+      lastKey: state.lastKey,
       scores: state.scores,
+      live: state.scores ?? scoreAll(state),
+      options: listOptions(state),
       winnerId: state.winnerId,
       over: state.phase === "over",
     };
   },
 };
+
+/* ── AFK safety net ───────────────────────────────────────────────────────── */
+
+export const chateau: GameEngine<CHState> = withTurnClock(engine, {
+  turnMs: CHATEAU_TURN_MS,
+  waitingOn: currentId,
+  autoPlay(s, pid, now) {
+    const index = s.market[s.messenger].findIndex(Boolean);
+    const [slot] = openSlots(s.players[pid]);
+    engine.action(s, pid, { type: "buy", index, ...slot, faceDown: true }, { now, isHost: false });
+  },
+});
