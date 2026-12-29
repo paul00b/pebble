@@ -2,7 +2,7 @@
 // exactly as browser clients would - three players, per-player hidden views.
 import { io } from "socket.io-client";
 
-const URL = "http://localhost:3001";
+const URL = process.env.PEBBLE_URL ?? `http://localhost:${process.env.PORT ?? 3001}`;
 let pass = 0;
 const ok = (c, m) => { if (!c) { console.error("❌", m); process.exit(1); } pass++; console.log("✅", m); };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -173,21 +173,21 @@ const ident = (name) => ({ sessionId: `ng-${name}-${Math.random().toString(36).s
   ok(a.state.game.messenger === "castle" && a.state.game.players.find((p) => p.id === firstId).keys === 1,
     "chateau: a key moves the Messenger");
 
-  first.sock.emit("game:action", { type: "buy", index: 0, cell: 4 });
+  first.sock.emit("game:action", { type: "buy", index: 0, x: 0, y: 0 });
   await wait(300);
   const after = a.state.game;
   const meAfter = after.players.find((p) => p.id === firstId);
-  ok(meAfter.placed === 1 && meAfter.grid[4] !== null, "chateau: the card landed in the grid");
+  ok(meAfter.placed === 1 && meAfter.cells[0]?.cardId, "chateau: the card landed in the grid");
   ok(after.currentId === secondId, "chateau: the turn passed to the next player");
   ok(after.market.castle.filter(Boolean).length === 3, "chateau: the bought slot was refilled");
-  ok(second.state.game.players.find((p) => p.id === firstId).grid[4] !== null,
+  ok(second.state.game.players.find((p) => p.id === firstId).cells[0]?.cardId,
     "chateau: tableaus are public to the whole room");
 
   // The next player takes a card face-down.
-  second.sock.emit("game:action", { type: "buy", index: 1, cell: 0, faceDown: true });
+  second.sock.emit("game:action", { type: "buy", index: 1, x: 0, y: 0, faceDown: true });
   await wait(300);
   const other = a.state.game.players.find((p) => p.id === secondId);
-  ok(other.placed === 1 && other.grid[0]?.faceDown && other.gold === 15 + 6 && other.keys === 2 + 2,
+  ok(other.placed === 1 && other.cells[0]?.faceDown && other.gold === 15 + 6 && other.keys === 2 + 2,
     "chateau: face-down pickup pays +6 gold +2 keys");
 
   a.sock.close(); b.sock.close();

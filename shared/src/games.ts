@@ -8,6 +8,26 @@ export type Language = "fr" | "en";
 
 /* ── Bomb Party ──────────────────────────────────────────────────────────── */
 
+/** Why a word was refused, so the player knows what to change.
+ *  - `short`: under BOMB_MIN_WORD_LENGTH letters
+ *  - `syllable`: doesn't contain the syllable
+ *  - `used`: somebody already played it this game
+ *  - `otherLanguage`: a real word, but in the language the room isn't playing in
+ *  - `unknown`: not in the dictionary */
+export type BombRejectReason = "short" | "syllable" | "used" | "otherLanguage" | "unknown";
+
+/** One player's numbers, for the results screen. */
+export interface BombPartyStats {
+  /** Accepted words. */
+  words: number;
+  /** Their longest accepted word, as typed ("" if none). */
+  longest: string;
+  /** Quickest accepted answer in ms, null if none. */
+  fastestMs: number | null;
+  /** Bombs that blew up in their hands. */
+  explosions: number;
+}
+
 export interface BombPartyView {
   kind: "bombparty";
   language: Language;
@@ -33,22 +53,40 @@ export interface BombPartyView {
   alphabet: Record<string, string>;
   /** Each player's most recently accepted word + the syllable it matched -
    *  floated above their avatar for a moment. */
-  recent: Record<string, { word: string; syllable: string; at: number }>;
+  recent: Record<
+    string,
+    { word: string; syllable: string; match?: [number, number]; at: number }
+  >;
   /** Last thing that happened, for feedback + animation cues. */
   lastEvent?: {
     type: "valid" | "invalid" | "used" | "explode";
     playerId: string;
     word?: string;
-    /** The syllable a valid word matched (so the client can highlight it). */
+    /** On "invalid" and "used": why the word was refused. */
+    reason?: BombRejectReason;
+    /** The syllable in play: matched, missed, or blown up on. */
     syllable?: string;
+    /** On "valid": where the syllable sits in `word`, as [start, end) - exact even
+     *  across accents, ligatures, hyphens and apostrophes. */
+    match?: [number, number];
     /** True when this valid word completed the alphabet → a life was gained. */
     bonus?: boolean;
     at: number;
   };
   /** Bomb number (increments each explosion). */
   round: number;
+  /** Knocked-out players, first out first (`order` only lists who's still in). */
+  eliminated: string[];
+  /** The last syllable that blew somebody up, revealed once it's out of play
+   *  (never while a player can still use the hint): everyday words that would
+   *  have worked. Show it for a few seconds whenever `at` changes. */
+  missed?: { playerId: string; syllable: string; examples: string[]; at: number };
+  /** How many explosions the current syllable has already caused (0 = fresh). */
+  syllableAge: number;
   over: boolean;
   winnerId?: string | null;
+  /** Per player id, only sent once the game is over. */
+  stats?: Record<string, BombPartyStats>;
 }
 
 export type BombPartyAction =
@@ -71,10 +109,19 @@ export interface PetitBacCell {
 export interface PetitBacReviewCell {
   playerId: string;
   answer: string;
-  /** Currently counted as valid? Valid by default; a majority of "bad" votes strikes it. */
+  /** False when the answer doesn't start with the round's letter (a leading
+   *  article is ignored). Refused from the start, unless a majority saves it. */
+  letterOk: boolean;
+  /** Counted right now? The default verdict, or its opposite once
+   *  `votesNeeded` players contest it. */
   valid: boolean;
-  /** How many players have voted this answer invalid. */
-  badVotes: number;
+  /** What it would score if the vote closed now: 2 unique, 1 shared, 0 refused. */
+  points: number;
+  /** Who contests the default verdict. The same answer written by several players
+   *  is judged once: they share these votes. */
+  voterIds: string[];
+  /** Same for every player who wrote the same answer. Empty when blank. */
+  key: string;
 }
 
 export interface PetitBacView {
@@ -84,18 +131,26 @@ export interface PetitBacView {
   categories: string[];
   round: number;
   totalRounds: number;
-  /** Writing-phase deadline (epoch ms). */
+  /** Deadline of the current stage (epoch ms): writing, one review category, or
+   *  the reveal (which then moves on by itself). */
   deadline: number;
+  /** Full length (ms) of the current timed stage - for animating the timer. */
+  duration?: number;
   /** Earliest epoch-ms at which a player may Stop / lock in (the host-set
    *  minimum write time). Before this, the "I'm done" button is disabled. */
   canStopAt: number;
-  /** How many players have locked in their answers. */
-  finishedCount: number;
-  totalPlayers: number;
+  /** How many boxes each player has filled, while writing. */
+  filled: Record<string, number>;
   /** Player id who slammed "Stop!", if any. */
   stoppedBy?: string | null;
+  /** The viewer's own answers as saved on the server. Personalized. Use it to
+   *  refill the form after a refresh or reconnect. */
+  yourAnswers?: string[];
+  /** Players who tapped "ready" on the current review category / reveal. Once
+   *  everyone is in, the game moves on without waiting for the timer. */
+  readyIds?: string[];
   /** During "review": the single category being checked + everyone's answer.
-   *  `votesNeeded` is the bad-vote count that strikes an answer (majority). */
+   *  `votesNeeded` is how many votes overturn a verdict (majority of the others). */
   review?: {
     index: number;
     total: number;
@@ -118,8 +173,11 @@ export type PetitBacAction =
   /** Live sync of in-progress answers (so partials are saved if someone Stops). */
   | { type: "draft"; answers: string[] }
   | { type: "stop" }
-  /** Cast/retract a "this answer is wrong" vote (current category only). */
+  /** Contest (or stop contesting) the verdict on that player's answer: strike a
+   *  counted one, save a refused one. Current category only. */
   | { type: "toggle"; category: number; playerId: string }
+  /** "I'm done here" during review or reveal - all ready skips the timer. */
+  | { type: "ready" }
   | { type: "next" };
 
 /* ── 6 Qui Prend (6 nimmt!) ──────────────────────────────────────────────── */
@@ -166,6 +224,15 @@ export interface SixQuiPrendView {
   youChoseCard?: number | null;
   /** During "takeRow": the player who must pick a row to take. */
   pendingPlayerId?: string | null;
+  /** During "takeRow": the card that is too low for every row. */
+  pendingCard?: number | null;
+  /** Every card revealed this turn, ascending (kept until the next reveal). */
+  turnCards?: { playerId: string; card: number }[];
+  /** Epoch ms after which the server plays for whoever is still missing. Null
+   *  while no countdown runs. */
+  deadline?: number | null;
+  /** Full length (ms) of that countdown. */
+  duration?: number;
   /** Summary of the most recently resolved turn. */
   lastTurn?: SixTurnEntry[];
   /** Snapshot of the rows at the START of the last resolution - lets the client
@@ -174,6 +241,8 @@ export interface SixQuiPrendView {
   lastStartRows?: number[][];
   over: boolean;
   winnerId?: string | null;
+  /** Every player tied for first (one entry when there is no tie). */
+  winnerIds?: string[];
 }
 
 export type SixQuiPrendAction =
@@ -218,9 +287,23 @@ export interface CodenamesView {
   /** Card index the viewer is currently voting for, or null. */
   youVote: number | null;
   winner: CodenamesTeam | null;
-  /** Reason the game ended (e.g. assassin), for display. */
-  endReason?: "swept" | "assassin" | null;
+  /** Reason the game ended, for display. "forfeit" = the other team no longer
+   *  has a spymaster and an operative. */
+  endReason?: "swept" | "assassin" | "forfeit" | null;
+  /** Every clue given so far, oldest first. */
+  clueLog?: { team: CodenamesTeam; word: string; count: number }[];
+  /** Only for the spymaster whose last clue was refused, and why. */
+  clueError?: "empty" | "onBoard" | null;
+  /** What just happened on the table, so every screen can say it. */
+  last?: CodenamesEvent | null;
+  /** Epoch ms from which the other team or the host may skip this turn
+   *  (nobody has moved for a while). Null outside of a turn. */
+  skipAt?: number | null;
 }
+
+export type CodenamesEvent =
+  | { type: "reveal"; team: CodenamesTeam; index: number; color: CodenamesCardColor; by: string }
+  | { type: "stop" | "skip"; team: CodenamesTeam; by: string };
 
 export type CodenamesAction =
   | { type: "setTeam"; team: CodenamesTeam }
@@ -228,8 +311,11 @@ export type CodenamesAction =
   | { type: "begin" }
   | { type: "clue"; word: string; count: number }
   | { type: "vote"; index: number }
+  /** Flip a card. You must be voting for it. */
   | { type: "guess"; index: number }
-  | { type: "endTurn" };
+  | { type: "endTurn" }
+  /** Pass a stalled turn (other team or host, once `skipAt` is reached). */
+  | { type: "skip" };
 
 /* ── Skyjo ───────────────────────────────────────────────────────────────── */
 
@@ -260,6 +346,12 @@ export interface SkyjoView {
   finalScores?: Record<string, number>;
   over: boolean;
   winnerId?: string | null;
+  /** Everyone tied on the lowest score (a shared win has several ids). */
+  winnerIds?: string[];
+  /** Epoch ms when the server plays for the absent current player (0 = none). */
+  turnDeadline?: number;
+  /** Players whose last turn was played by the server because they were away. */
+  afkIds?: string[];
 }
 
 export type SkyjoAction =
@@ -285,6 +377,10 @@ export interface GarticPlayerScore {
   id: string;
   score: number;
   guessed: boolean;
+  /** Points won this turn (guessing, or drawing). */
+  gained: number;
+  /** How long they took to find the word, in ms. */
+  foundMs?: number;
 }
 
 export interface GarticMessage {
@@ -294,6 +390,8 @@ export interface GarticMessage {
   text: string;
   /** True if this was a correct guess (text is hidden from others). */
   correct: boolean;
+  /** True when the guess was nearly right. Only the guesser sees this flag. */
+  close?: boolean;
 }
 
 export interface GarticView {
@@ -302,11 +400,14 @@ export interface GarticView {
   drawerId: string;
   round: number;
   totalRounds: number;
-  /** Deadline (epoch ms) for the current timed phase (choosing or drawing). */
+  /** Deadline (epoch ms) for the current phase: choosing, drawing, or the reveal
+   *  (which then moves on by itself). */
   deadline: number;
   /** Full length (ms) of the current timed phase - for animating the timer. */
   duration: number;
-  /** Full word for the drawer & during reveal; otherwise a masked pattern. */
+  /** Full word for the drawer, those who found it, and at the reveal. Otherwise a
+   *  mask: "_" per letter, spaces/hyphens/apostrophes kept, plus the letters
+   *  given away as hints when time runs low. */
   word: string;
   wordMasked: boolean;
   /** The drawer's two word options - populated only for the drawer while choosing. */
@@ -317,6 +418,8 @@ export interface GarticView {
   youGuessed: boolean;
   over: boolean;
   winnerId?: string | null;
+  /** Every player tied for first (one entry when there is no tie). */
+  winnerIds?: string[];
 }
 
 export type GarticAction =
@@ -325,13 +428,21 @@ export type GarticAction =
   | { type: "next" };
 
 /** Real-time drawing operation (normalized 0–1 coordinates). `w` is stroke
- *  width as a fraction of canvas width; `c` is the colour (eraser = background). */
+ *  width as a fraction of canvas width; `c` is the colour (eraser = background).
+ *  `s` groups the ops of one gesture, so that undo removes a whole stroke. */
 export type DrawOp =
-  | { t: "line"; x0: number; y0: number; x1: number; y1: number; c: string; w: number }
-  | { t: "rect"; x0: number; y0: number; x1: number; y1: number; c: string; w: number }
-  | { t: "ellipse"; x0: number; y0: number; x1: number; y1: number; c: string; w: number }
-  | { t: "fill"; x: number; y: number; c: string }
+  | { t: "line"; x0: number; y0: number; x1: number; y1: number; c: string; w: number; s?: number }
+  | { t: "rect"; x0: number; y0: number; x1: number; y1: number; c: string; w: number; s?: number }
+  | { t: "ellipse"; x0: number; y0: number; x1: number; y1: number; c: string; w: number; s?: number }
+  | { t: "fill"; x: number; y: number; c: string; s?: number }
   | { t: "clear" };
+
+/** Remove the last gesture: every trailing op with the same `s`, or one clear. */
+export function undoDrawOp(ops: DrawOp[]): void {
+  const last = ops.pop();
+  if (!last || last.t === "clear" || last.s === undefined) return;
+  for (let prev = ops.at(-1); prev && prev.t !== "clear" && prev.s === last.s; prev = ops.at(-1)) ops.pop();
+}
 
 /* ── Sandbox (shared physics playground) ─────────────────────────────────────
  * A side-channel relayed like DrawOp (not part of a game). Every client runs
@@ -378,9 +489,16 @@ export interface Devine9View {
   foundCount: number;
   /** Whether the bomb word has been said. */
   bombHit: boolean;
+  /** The theme for everyone, once it has been read aloud (timer launched).
+   *  Unlike `prompt`, the guessing team gets it too. */
+  spokenPrompt?: string | null;
   /** Has the checker launched the timer yet? */
   started: boolean;
-  /** Epoch ms when the turn ends (0 before the timer starts). */
+  /** Before the timer starts: epoch ms from which the guessing team or the host
+   *  may launch it too (the card holders are away). Null once started. */
+  anyoneStartsAt?: number | null;
+  /** Epoch ms when the turn ends (0 before the timer starts). During "reveal",
+   *  when the game moves on by itself. */
   deadline: number;
   /** Configured turn length in seconds (for the timer ring). */
   turnSec: number;
@@ -397,8 +515,11 @@ export type Devine9Action =
   | { type: "setTeam"; team: Devine9Team }
   | { type: "begin" }
   | { type: "start" }
-  | { type: "validate"; index: number }
-  | { type: "bomb" }
+  /** Tick an answer / the bomb. Send `on` (the state you want): several players
+   *  hold the card, and two of them ticking the same answer must not undo it.
+   *  Without `on`, it toggles. */
+  | { type: "validate"; index: number; on?: boolean }
+  | { type: "bomb"; on?: boolean }
   | { type: "next" };
 
 /* ── Spyfall ─────────────────────────────────────────────────────────────── */
@@ -441,6 +562,9 @@ export interface SpyfallView {
   role: string | null;
   /** Who called the emergency vote (null when the timer triggered it). */
   calledBy: string | null;
+  /** The last emergency vote that accused nobody; the round went on. `at` is the
+   *  epoch ms it was settled. */
+  failedVote?: { by: string; why: "tie" | "noMajority" | "noVotes"; at: number } | null;
   /** Whether the viewer can still call a vote (one per player per round). */
   canCallVote: boolean;
   /** Player ids who have cast a vote (targets stay secret). */
@@ -459,7 +583,9 @@ export interface SpyfallView {
 }
 
 export type SpyfallAction =
-  | { type: "nextAsker" }
+  /** Pass the question on: to `playerId` (the one who just answered), or to the
+   *  next player in order when omitted. */
+  | { type: "nextAsker"; playerId?: string }
   | { type: "callVote" }
   | { type: "vote"; playerId: string }
   | { type: "spyGuess"; index: number };
@@ -499,6 +625,8 @@ export interface ComplotsPending {
   /** Someone has declared a counter-claim block. */
   blockerId: string | null;
   blockRole: ComplotsRole | null;
+  /** The claim survived a "liar!" call: only the target may still react (block). */
+  proven?: boolean;
 }
 
 /** What just resolved - drives the dramatic splash + toasts client-side. */
@@ -551,8 +679,16 @@ export interface ComplotsView {
   /** With 10+ coins the current player must coup. */
   mustCoup: boolean;
   lastEvent: ComplotsEvent | null;
+  /** The latest events, newest first, `lastEvent` included. */
+  history: ComplotsEvent[];
+  /** Knocked-out players, first out first. */
+  out: string[];
   winnerId: string | null;
   over: boolean;
+  /** Epoch ms when the server plays for the absent current player (0 = none). */
+  turnDeadline?: number;
+  /** Players whose last turn was played by the server because they were away. */
+  afkIds?: string[];
 }
 
 export type ComplotsAction =
@@ -618,10 +754,32 @@ export interface ChateauView {
     keys: number;
     at: number;
   } | null;
+  /** What the last spent key did (cleared by the next purchase). */
+  lastKey?: { playerId: string; kind: "messenger" | "refresh"; deck: ChateauDeck; at: number } | null;
   /** Populated once the game is over. */
   scores: Record<string, ChateauPlayerScore> | null;
+  /** The score each player would get if the game stopped right now. */
+  live?: Record<string, ChateauPlayerScore>;
+  /** Everything the current player could take now, and what it would bring. */
+  options?: ChateauOption[];
   winnerId: string | null;
   over: boolean;
+  /** Epoch ms when the server plays for the absent current player (0 = none). */
+  turnDeadline?: number;
+  /** Players whose last turn was played by the server. */
+  afkIds?: string[];
+}
+
+/** One way to take a card, with its exact outcome on every legal slot. */
+export interface ChateauOption {
+  /** Market slot of the open row. -1 = any card of the row, taken face-down. */
+  index: number;
+  cost: number;
+  /** What the immediate effect gives you, whatever the slot. */
+  gold: number;
+  keys: number;
+  /** `card` = points of the card there, `total` = change of your whole score. */
+  spots: { x: number; y: number; card: number; total: number }[];
 }
 
 export type ChateauAction =
@@ -720,6 +878,11 @@ export interface LoveLetterView {
   roundResult: LoveLetterRoundResult | null;
   winnerId: string | null;
   over: boolean;
+  /** Epoch ms when the server plays for the absent current player, or deals the
+   *  next round during `roundEnd` (0 = none). */
+  turnDeadline?: number;
+  /** Players whose last turn was played by the server because they were away. */
+  afkIds?: string[];
 }
 
 export type LoveLetterAction =
@@ -809,6 +972,11 @@ export interface UnoView {
   scoreTarget: number;
   matchWinnerId?: string | null;
   over: boolean;
+  /** Epoch ms when the server plays for the absent current player, or deals the
+   *  next round during `roundOver` (0 = none). */
+  turnDeadline?: number;
+  /** Players whose last turn was played by the server because they were away. */
+  afkIds?: string[];
 }
 
 export type UnoAction =
@@ -871,6 +1039,9 @@ export interface ExplodingEvent {
   actorId: string;
   targetId?: string | null;
   card?: ExplodingCard | null;
+  /** A card changed hands but which one is secret to you: ignore `card`, which
+   *  only says that something moved. */
+  hidden?: boolean;
   /** Generic count (e.g. turns forced by an Attack). */
   n?: number;
   at: number;
@@ -894,6 +1065,11 @@ export interface ExplodingView {
   duration: number;
   /** You may play a Nope right now. */
   youCanNope: boolean;
+  /** You may wave the pending action through. True whether or not you hold a
+   *  Nope, so the button never gives your hand away. */
+  youCanPass?: boolean;
+  /** Who has waved it through; once everyone has, it resolves without waiting. */
+  passed?: string[];
   /** While a Favor is owed: who must give, and whether it's you. */
   favorGiverId: string | null;
   youMustGive: boolean;
@@ -905,6 +1081,10 @@ export interface ExplodingView {
   lastEvent: ExplodingEvent | null;
   winnerId: string | null;
   over: boolean;
+  /** Epoch ms when the server draws for the absent current player (0 = none). */
+  turnDeadline?: number;
+  /** Players whose last turn was played by the server because they were away. */
+  afkIds?: string[];
 }
 
 export type ExplodingAction =
@@ -914,6 +1094,8 @@ export type ExplodingAction =
   | { type: "draw" }
   /** Play a Nope during a reaction window. */
   | { type: "nope" }
+  /** Let the pending action through (closes the window once everyone passed). */
+  | { type: "pass" }
   /** Give a card to the favor-asker (favor phase). */
   | { type: "give"; index: number }
   /** Reinsert a defused Exploding Kitten at `index` from the top (insert phase). */

@@ -1,711 +1,738 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+// Uno. The whole mat takes the colour to follow, so the one thing you must know
+// is the biggest thing on screen. Colours also have a name and a shape (▲●■◆).
+
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Avatar, Button, GlassCard } from "@/components/primitives";
-import { Celebration } from "@/components/Celebration";
+import { Avatar, Button, cx } from "@/components/primitives";
+import { Sheet } from "@/components/Sheet";
+import { Hand, HostAction, PlayerStrip, Results, StatusBar, useLastSeconds, useSize, type SeatInfo } from "@/games/kit";
 import { playSound, type SoundName } from "@/lib/sound";
 import { useStore } from "@/lib/store";
 import { useT } from "@/lib/useT";
-import type { UnoCard, UnoColor, UnoView, Player, RoomState } from "@shared";
+import { UNO_COLORS, type Player, type RoomState, type UnoCard, type UnoCardKind, type UnoColor, type UnoView } from "@shared";
 
-/* ── palette ─────────────────────────────────────────────────────────────── */
-const COLOR: Record<UnoColor, string> = {
-  red: "#e0392b",
-  yellow: "#f1b500",
-  green: "#33a23a",
-  blue: "#2a6fd6",
+type T = ReturnType<typeof useT>;
+
+/** Printed colours. `on` is the text that reads on top of it. */
+const PAINT: Record<UnoColor, { fill: string; on: string }> = {
+  red: { fill: "#d62f2f", on: "#ffffff" },
+  yellow: { fill: "#ffc933", on: "#14203a" },
+  green: { fill: "#14803f", on: "#ffffff" },
+  blue: { fill: "#2459d6", on: "#ffffff" },
 };
-const COLOR_GLOW: Record<UnoColor, string> = {
-  red: "rgba(224,57,43,0.55)",
-  yellow: "rgba(241,181,0,0.55)",
-  green: "rgba(51,162,58,0.55)",
-  blue: "rgba(42,111,214,0.55)",
-};
+const INK = "#14203a";
+const isWild = (c: UnoCard) => c.kind === "wild" || c.kind === "wild4";
 
-/** The big glyph in a card's centre (and its corners). */
-function glyph(card: UnoCard): string {
-  switch (card.kind) {
-    case "num":
-      return String(card.value ?? "");
-    case "skip":
-      return "⊘";
-    case "reverse":
-      return "⇄";
-    case "draw2":
-      return "+2";
-    case "wild":
-      return "★";
-    case "wild4":
-      return "+4";
-  }
-}
-
-type CardSize = "hand" | "table" | "mini";
-const SIZE: Record<CardSize, string> = {
-  hand: "w-[3.15rem] h-[4.7rem] sm:w-[3.6rem] sm:h-[5.4rem]",
-  table: "w-[3.9rem] h-[5.8rem] sm:w-[4.6rem] sm:h-[6.8rem]",
-  mini: "w-6 h-[2.1rem] sm:w-7 sm:h-[2.5rem]",
-};
-const GLYPH_SIZE: Record<CardSize, string> = {
-  hand: "text-2xl sm:text-3xl",
-  table: "text-3xl sm:text-4xl",
-  mini: "text-[0.6rem]",
-};
-
-/* ── a single Uno card face ──────────────────────────────────────────────── */
-function CardFace({ card, size = "hand" }: { card: UnoCard; size?: CardSize }) {
-  const isWild = card.kind === "wild" || card.kind === "wild4";
-  // Wilds keep the four-colour wheel as their backdrop; coloured cards use their hue.
-  const bg = isWild
-    ? "conic-gradient(from 45deg, #e0392b 0deg 90deg, #f1b500 90deg 180deg, #33a23a 180deg 270deg, #2a6fd6 270deg 360deg)"
-    : `linear-gradient(150deg, ${COLOR[card.color ?? "red"]}, ${shade(COLOR[card.color ?? "red"])})`;
-  const ink = isWild ? "#fff" : COLOR[card.color ?? "red"];
-  const g = glyph(card);
-  const corner = size === "mini" ? "" : "block";
-
+/* ── The printed card ───────────────────────────────────────────────────── */
+/** One shape per colour, so nobody has to tell red from green. */
+function Suit({ color, size }: { color: UnoColor; size: number }) {
+  const d = {
+    red: "M12 3l10 18H2z",
+    yellow: "M12 2a10 10 0 100 20 10 10 0 000-20z",
+    green: "M3 3h18v18H3z",
+    blue: "M12 1l10 11-10 11L2 12z",
+  }[color];
   return (
-    <div
-      className={`relative ${SIZE[size]} overflow-hidden rounded-xl shadow-md`}
-      style={{ background: bg, border: "2px solid rgba(255,255,255,0.85)" }}
-    >
-      {/* tilted white oval */}
-      {!isWild && (
-        <span className="absolute left-1/2 top-1/2 h-[118%] w-[58%] -translate-x-1/2 -translate-y-1/2 rotate-[32deg] rounded-[50%] bg-white/90" />
-      )}
-      {isWild && (
-        <span className="absolute left-1/2 top-1/2 h-[58%] w-[58%] -translate-x-1/2 -translate-y-1/2 rounded-full bg-black/35" />
-      )}
-      {/* centre glyph */}
-      <span
-        className={`absolute inset-0 grid place-items-center font-display font-extrabold leading-none ${GLYPH_SIZE[size]}`}
-        style={{ color: ink, textShadow: isWild ? "0 1px 3px rgba(0,0,0,0.6)" : "none" }}
-      >
-        {g}
-      </span>
-      {/* corners */}
-      <span
-        className={`absolute left-1 top-0.5 ${corner === "block" ? "block" : "hidden"} font-display text-[0.6rem] font-bold leading-none`}
-        style={{ color: "#fff", textShadow: "0 1px 2px rgba(0,0,0,0.5)" }}
-      >
-        {g}
-      </span>
-      <span
-        className={`absolute bottom-0.5 right-1 ${corner === "block" ? "block" : "hidden"} rotate-180 font-display text-[0.6rem] font-bold leading-none`}
-        style={{ color: "#fff", textShadow: "0 1px 2px rgba(0,0,0,0.5)" }}
-      >
-        {g}
-      </span>
-    </div>
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden className="shrink-0">
+      <path d={d} />
+    </svg>
   );
 }
 
-/** Face-down Uno card back. */
-function CardBack({ size = "mini" }: { size?: CardSize }) {
+/** Number, or a drawn symbol for the action cards. */
+function Glyph({ card, size }: { card: UnoCard; size: number }) {
+  if (card.kind === "skip" || card.kind === "reverse")
+    return (
+      <svg width={size * 0.9} height={size * 0.9} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3.4} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <path d={card.kind === "skip" ? "M12 3a9 9 0 100 18 9 9 0 000-18zM5.8 18.2L18.2 5.8" : "M7 20V6M3 10l4-5 4 5M17 4v14M13 14l4 5 4-5"} />
+      </svg>
+    );
+  if (card.kind === "wild")
+    return (
+      <svg width={size * 0.95} height={size * 0.95} viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+        <path d="M12 1.8l3.1 6.6 7.1.9-5.2 5 1.3 7.1L12 17.9l-6.3 3.5L7 14.3l-5.2-5 7.1-.9z" />
+      </svg>
+    );
   return (
-    <div
-      className={`relative ${SIZE[size]} overflow-hidden rounded-xl shadow-md`}
-      style={{ background: "linear-gradient(150deg, #1a1f24, #0c0f12)", border: "2px solid rgba(255,255,255,0.8)" }}
-    >
-      <span className="absolute left-1/2 top-1/2 h-[118%] w-[58%] -translate-x-1/2 -translate-y-1/2 rotate-[32deg] rounded-[50%] bg-rose-600/90" />
-      {size !== "mini" && (
-        <span className="absolute inset-0 grid place-items-center -rotate-[20deg] font-display text-base font-extrabold italic text-white">
-          UNO
-        </span>
-      )}
-    </div>
+    <span className="font-display leading-none" style={{ fontSize: size }}>
+      {card.kind === "num" ? card.value : card.kind === "draw2" ? "+2" : "+4"}
+    </span>
   );
 }
 
-function shade(hex: string): string {
-  // Darken a hex colour ~22% for the card gradient bottom.
-  const n = parseInt(hex.slice(1), 16);
-  const r = Math.round(((n >> 16) & 255) * 0.78);
-  const g = Math.round(((n >> 8) & 255) * 0.78);
-  const b = Math.round((n & 255) * 0.78);
-  return `rgb(${r},${g},${b})`;
-}
-
-/* ── opponent seat ───────────────────────────────────────────────────────── */
-function Seat({
-  p,
-  info,
-  current,
-  catchable,
-  onCatch,
-  catchLabel,
-}: {
-  p: UnoView["players"][number];
-  info?: Player;
-  current: boolean;
-  catchable: boolean;
-  onCatch: () => void;
-  catchLabel: string;
-}) {
-  const backs = Math.min(p.count, 6);
+function Face({ card, w, veil }: { card: UnoCard; w: number; veil?: boolean }) {
+  const paint = card.color ? PAINT[card.color] : { fill: INK, on: "#ffffff" };
+  const wild = isWild(card);
+  const corner = w < 56 ? w * 0.3 : Math.max(20, w * 0.27);
+  const index = (
+    <span className="flex flex-col items-center gap-[2px]">
+      <Glyph card={card} size={corner} />
+      {card.color && <Suit color={card.color} size={Math.max(9, w * 0.13)} />}
+    </span>
+  );
   return (
-    <motion.div
-      layout
-      animate={{ scale: current ? 1.05 : 1 }}
-      transition={{ type: "spring", stiffness: 300, damping: 24 }}
-      className={`relative rounded-2xl p-2 ring-1 transition-colors sm:p-2.5 ${
-        current
-          ? "bg-white/[0.08] ring-accent/70 shadow-[0_0_24px_-6px_var(--color-accent)]"
-          : "bg-white/[0.03] ring-white/5"
-      }`}
-    >
-      <div className="mb-1 flex items-center justify-center gap-1.5">
-        {info && <Avatar emoji={info.avatar} color={info.color} size={20} ring={current} />}
-        <span className="max-w-[5.5rem] truncate text-xs text-cloud sm:text-sm">{info?.name}</span>
-        {current && <span className="text-[0.7rem]">⏳</span>}
-      </div>
-      {/* fanned card backs */}
-      <div className="flex justify-center">
-        {Array.from({ length: backs }).map((_, i) => (
-          <div key={i} style={{ marginLeft: i === 0 ? 0 : "-0.7rem" }}>
-            <CardBack size="mini" />
-          </div>
-        ))}
-      </div>
-      <div className="mt-1 flex items-center justify-center gap-1.5">
-        <span className="rounded-full bg-white/10 px-2 py-0.5 text-[0.65rem] font-medium tabular-nums text-mist">
-          {p.count} 🎴
+    <span className="piece relative block" style={{ width: w, height: w * 1.5, borderRadius: w * 0.14, padding: w * 0.055 }}>
+      <span className="relative block h-full w-full overflow-hidden" style={{ background: paint.fill, color: paint.on, borderRadius: w * 0.1 }}>
+        {/* the tilted oval */}
+        <span
+          className="absolute left-1/2 top-1/2 overflow-hidden"
+          style={{ width: "62%", height: "74%", borderRadius: "50%", transform: "translate(-50%,-50%) rotate(28deg)", background: "#fff" }}
+        >
+          {wild &&
+            UNO_COLORS.map((c, i) => (
+              <span key={c} className="absolute h-1/2 w-1/2" style={{ background: PAINT[c].fill, left: i % 2 ? "50%" : 0, top: i > 1 ? "50%" : 0 }} />
+            ))}
         </span>
-        <AnimatePresence>
-          {p.saidUno && (
-            <motion.span
-              initial={{ scale: 0 }}
-              animate={{ scale: 1 }}
-              exit={{ scale: 0 }}
-              className="rounded-full bg-amber-400 px-1.5 py-0.5 text-[0.6rem] font-extrabold text-ink-900"
-            >
-              UNO
-            </motion.span>
+        <span className="absolute inset-0 grid place-items-center" style={{ color: wild ? "#fff" : INK }}>
+          {wild ? (
+            <span className="pebble grid place-items-center" style={{ background: INK, width: w * 0.52, height: w * 0.48 }}>
+              <Glyph card={card} size={w * 0.32} />
+            </span>
+          ) : (
+            <Glyph card={card} size={w * (card.kind === "draw2" ? 0.4 : 0.58)} />
           )}
-        </AnimatePresence>
-      </div>
-      {/* catch button — fires when this player sat on one card without calling */}
-      <AnimatePresence>
-        {catchable && (
-          <motion.button
-            initial={{ opacity: 0, y: 4, scale: 0.8 }}
-            animate={{ opacity: 1, y: 0, scale: [1, 1.08, 1] }}
-            exit={{ opacity: 0, scale: 0.8 }}
-            transition={{ scale: { repeat: Infinity, duration: 1.1 } }}
-            onClick={onCatch}
-            className="absolute -bottom-2 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-rose-500 px-2.5 py-1 text-[0.65rem] font-bold text-white shadow-lg"
-          >
-            {catchLabel}
-          </motion.button>
-        )}
-      </AnimatePresence>
-    </motion.div>
+        </span>
+        <span className="absolute" style={{ left: w * 0.045, top: w * 0.045 }}>{index}</span>
+        {w >= 84 && <span className="absolute rotate-180" style={{ right: w * 0.045, bottom: w * 0.045 }}>{index}</span>}
+        {/* set back: not playable now. Opaque, so overlapping cards stay clean. */}
+        <span className={cx("absolute inset-0 bg-ink transition-opacity", veil ? "opacity-50" : "opacity-0")} />
+      </span>
+    </span>
   );
 }
 
-/* ── sounds + transient toasts driven by lastEvent ───────────────────────── */
-const EVENT_SOUND: Record<string, SoundName> = {
-  play: "place",
-  stack: "place",
-  draw: "pop",
-  skip: "used",
-  reverse: "flip",
-  wild: "place",
-  uno: "alert",
-  catch: "scoop",
-};
-
-function useUnoFeedback(game: UnoView, names: Record<string, Player>) {
-  const prevAt = useRef<number>(0);
-  const [toast, setToast] = useState<{ id: number; text: string; tone: string } | null>(null);
-  useEffect(() => {
-    const ev = game.lastEvent;
-    if (!ev || ev.at === prevAt.current) return;
-    prevAt.current = ev.at;
-    playSound(EVENT_SOUND[ev.type] ?? "place");
-    const who = names[ev.playerId]?.name ?? "?";
-    if (ev.type === "uno")
-      setToast({ id: ev.at, text: `${who} · UNO!`, tone: "amber" });
-    else if (ev.type === "catch")
-      setToast({ id: ev.at, text: `${who} +${ev.count}`, tone: "rose" });
-    else if (ev.type === "skip")
-      setToast({ id: ev.at, text: "⊘", tone: "slate" });
-    // auto-dismiss
-    const id = window.setTimeout(() => setToast(null), 1600);
-    return () => clearTimeout(id);
-  }, [game.lastEvent, names]);
-  return toast;
+function Back({ w }: { w: number }) {
+  return (
+    <span className="relative grid place-items-center bg-ink" style={{ width: w, height: w * 1.5, borderRadius: w * 0.14, boxShadow: `inset 0 0 0 ${w * 0.055}px #fff, 0 3px 0 0 rgb(20 32 58 / .35)` }}>
+      <span className="pebble grid -rotate-12 place-items-center bg-paper text-ink" style={{ width: w * 0.68, height: w * 0.56 }}>
+        <span className="font-display leading-none" style={{ fontSize: w * 0.27 }}>UNO</span>
+      </span>
+    </span>
+  );
 }
 
-/* ── main view ───────────────────────────────────────────────────────────── */
+/* ── Words ──────────────────────────────────────────────────────────────── */
+const colorName = (t: T, c: UnoColor) => t(`uno.color.${c}`).toLowerCase();
+
+/** "le 7 bleu", "l'Inversion", "le +4" */
+function theCard(t: T, c: UnoCard) {
+  // "Inversion" is feminine in French, hence its own colour words.
+  const color = !c.color ? "" : c.kind === "reverse" ? t(`uno.colorF.${c.color}`) : colorName(t, c.color);
+  return t(`uno.the.${c.kind}`, { n: c.value ?? "", color });
+}
+
+const symbolName = (t: T, kind: UnoCardKind, value: number | null) =>
+  kind === "num" ? String(value) : kind === "draw2" ? "+2" : t(`uno.kind.${kind}`);
+
+/** What just happened, and who pays for it, in one sentence. */
+function eventText(t: T, game: UnoView, youId: string | null, name: (id: string) => string): string | null {
+  const e = game.lastEvent;
+  if (!e) return game.topCard ? t("uno.ev.start", { card: theCard(t, game.topCard) }) : null;
+  const you = (id: string) => (id === youId ? "You" : "");
+  const say = (key: string, id: string, p?: Record<string, string | number>) => t(`uno.ev.${key}${you(id)}`, { name: name(id), ...p });
+  const who = e.playerId;
+  if (e.type === "uno") return say("uno", who);
+  if (e.type === "catch") return say("catch", who, { n: e.count ?? 0 });
+  if (e.type === "draw") {
+    if (!e.count) return say("keep", who);
+    return say(game.currentId === who && game.phase !== "roundOver" ? "draw" : "eat", who, { n: e.count });
+  }
+  if (!e.card) return null;
+  const played = say("play", who, { card: theCard(t, e.card) });
+  if (game.phase === "roundOver") return played;
+  const n = game.order.length;
+  if (e.card.kind === "reverse" && n === 2) return `${played} ${t(who === youId ? "uno.ev.againYou" : "uno.ev.again")}`;
+  const seat = game.order.indexOf(who);
+  const then =
+    game.pendingDraw > 0
+      ? say("hit", game.currentId, { n: game.pendingDraw })
+      : e.card.kind === "skip" && seat >= 0
+        ? say("skip", game.order[(seat + game.dir + n) % n])
+        : e.card.kind === "reverse"
+          ? t("uno.ev.reverse")
+          : e.card.kind === "wild" && e.card.color
+            ? t("uno.ev.color", { color: colorName(t, e.card.color) })
+            : null;
+  return then ? `${played}, ${then}` : played;
+}
+
+/* ── Small hooks ────────────────────────────────────────────────────────── */
+/** Card width for a hand that sits under the thumb on every screen. */
+function useCardWidth() {
+  const read = () => Math.round(Math.max(56, Math.min(window.innerWidth * 0.175, window.innerHeight * 0.115, 108)));
+  const [w, setW] = useState(read);
+  useEffect(() => {
+    const on = () => setW(read());
+    window.addEventListener("resize", on);
+    return () => window.removeEventListener("resize", on);
+  }, []);
+  return w;
+}
+
+const SOUND: Record<string, SoundName> = {
+  play: "place", stack: "place", draw: "pop", skip: "used", reverse: "flip", wild: "place", uno: "alert", catch: "scoop",
+};
+function useEventSound(at: number | undefined, type: string | undefined) {
+  const prev = useRef(at);
+  useEffect(() => {
+    if (!at || at === prev.current) return;
+    prev.current = at;
+    playSound(SOUND[type ?? ""] ?? "place");
+  }, [at, type]);
+}
+
+const ORDER: UnoCardKind[] = ["num", "skip", "reverse", "draw2", "wild", "wild4"];
+const sortHand = (hand: UnoCard[]) =>
+  [...hand].sort((a, b) => {
+    const col = (c: UnoCard) => (isWild(c) ? 9 : UNO_COLORS.indexOf(c.color!));
+    return col(a) - col(b) || ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind) || (a.value ?? 0) - (b.value ?? 0);
+  });
+
+/* ── The view ───────────────────────────────────────────────────────────── */
 export function Uno({ room }: { room: RoomState }) {
   const t = useT();
   const game = room.game as UnoView;
   const youId = useStore((s) => s.youId);
+  const players = useMemo(() => Object.fromEntries(room.players.map((p) => [p.id, p])) as Record<string, Player>, [room.players]);
+  const name = (id: string) => (id === youId ? t("common.youCap") : players[id]?.name ?? "…");
+  useEventSound(game.lastEvent?.at, game.lastEvent?.type);
+
+  if (game.phase === "over") return <End room={room} game={game} players={players} youId={youId} t={t} />;
+  if (game.phase === "roundOver") return <RoundOver room={room} game={game} players={players} youId={youId} t={t} />;
+  return <Table room={room} game={game} players={players} youId={youId} name={name} t={t} />;
+}
+
+interface Shared {
+  room: RoomState;
+  game: UnoView;
+  players: Record<string, Player>;
+  youId: string | null;
+  t: T;
+}
+
+function Table({ room, game, players, youId, name, t }: Shared & { name: (id: string) => string }) {
   const gameAction = useStore((s) => s.gameAction);
-  const players = useMemo(
-    () => Object.fromEntries(room.players.map((p) => [p.id, p])) as Record<string, Player>,
-    [room.players]
-  );
+  const rules = room.settings.uno;
+  const cardWidth = useCardWidth();
+  const dock = useSize<HTMLDivElement>();
+  const [raised, setRaised] = useState<string | null>(null);
+  const [wildId, setWildId] = useState<string | null>(null);
+  const late = useLastSeconds(game.turnDeadline);
 
-  const toast = useUnoFeedback(game, players);
-  const [pendingWild, setPendingWild] = useState<string | null>(null);
-  // Clear a half-opened colour picker whenever the turn/phase moves on.
-  useEffect(() => setPendingWild(null), [game.currentId, game.phase]);
+  const turnKey = `${game.currentId}:${game.phase}:${game.topCard?.id}`;
+  useEffect(() => {
+    setRaised(null);
+    setWildId(null);
+  }, [turnKey]);
 
-  const myTurn = game.currentId === youId && (game.phase === "play" || game.phase === "decideDrawn");
   const me = game.players.find((p) => p.id === youId);
+  const myTurn = game.currentId === youId;
+  const deciding = game.phase === "decideDrawn";
   const playable = useMemo(() => new Set(game.playableIds), [game.playableIds]);
+  const hand = useMemo(() => sortHand(game.hand), [game.hand]);
+  const fresh = useFresh(hand);
+  const n = game.order.length;
+  const after = (id: string) => game.order[(game.order.indexOf(id) + game.dir + n) % n] ?? id;
+  const lower = (id: string) => (id === youId ? t("common.youCap") : players[id]?.name ?? t("uno.someone"));
 
-  if (game.phase === "over")
-    return <UnoResults game={game} players={players} youId={youId} t={t} />;
+  /* status */
+  const answerCard = game.topCard?.kind === "wild4" ? "+4" : "+2";
+  const who = { name: players[game.currentId]?.name ?? "…", n: game.pendingDraw };
+  const status = late
+    ? t(myTurn ? "uno.turn.late" : "uno.wait.late", who)
+    : myTurn
+      ? deciding
+        ? t(game.mustPlayDrawn ? "uno.turn.forced" : "uno.turn.decide")
+        : game.pendingDraw > 0
+          ? t(playable.size ? "uno.turn.stack" : "uno.turn.eat", { n: game.pendingDraw, card: answerCard })
+          : t(playable.size ? "uno.turn.play" : "uno.turn.stuck")
+      : deciding
+        ? t("uno.wait.decide", who)
+        : game.pendingDraw > 0
+          ? t(rules.stacking ? "uno.wait.stack" : "uno.wait.eat", who)
+          : t("uno.wait.play", who);
 
-  const onCardClick = (c: UnoCard) => {
-    if (!myTurn || !playable.has(c.id)) return;
-    if (c.kind === "wild" || c.kind === "wild4") setPendingWild(c.id);
-    else gameAction({ type: "play", cardId: c.id });
-  };
-  const chooseColor = (color: UnoColor) => {
-    if (!pendingWild) return;
-    gameAction({ type: "play", cardId: pendingWild, color });
-    setPendingWild(null);
-  };
+  /* players, in turn order so the arrow under them means something */
+  const seats: SeatInfo[] = game.order.flatMap((id) => {
+    const p = game.players.find((x) => x.id === id);
+    if (!p || !players[id]) return [];
+    const caught = game.catchable.includes(id);
+    return [{
+      player: players[id],
+      active: id === game.currentId,
+      value: <b className={cx("font-semibold", p.count === 1 && "font-bold")}>{t(p.count === 1 ? "uno.card" : "uno.cards", { n: p.count })}</b>,
+      note: caught
+        ? t("uno.catchSeat")
+        : p.saidUno
+          ? <b className="text-ink">{t("uno.shout")}</b>
+          : game.afkIds?.includes(id)
+            ? t("uno.away")
+            : game.scoreTarget > 0 ? t("uno.points", { n: p.score }) : null,
+      targetable: caught,
+      onClick: caught ? () => gameAction({ type: "catch", targetId: id }) : undefined,
+    }];
+  });
+
+  /* moves */
+  const play = (c: UnoCard) => (isWild(c) ? setWildId(c.id) : gameAction({ type: "play", cardId: c.id }));
   const draw = () => gameAction({ type: "draw" });
-  const pass = () => gameAction({ type: "pass" });
-  const callUno = () => gameAction({ type: "callUno" });
+  // With many cards on a phone each one shows a thin slice: the first tap lifts
+  // the card, the second plays it. Otherwise one tap plays.
+  const stride = hand.length > 1 ? (dock.width - cardWidth) / (hand.length - 1) : cardWidth;
+  const tap = (c: UnoCard, touch: boolean) => {
+    const ok = myTurn && playable.has(c.id);
+    if (ok && (raised === c.id || !touch || stride >= 40)) return play(c);
+    setRaised(raised === c.id ? null : c.id);
+  };
 
-  // Seat ordering: opponents in play order, you anchored at the bottom.
-  const meIdx = game.order.indexOf(youId ?? "");
-  const orderedIds =
-    meIdx >= 0 ? [...game.order.slice(meIdx + 1), ...game.order.slice(0, meIdx)] : game.order;
-  const opponents = orderedIds
-    .map((id) => game.players.find((p) => p.id === id))
-    .filter((p): p is UnoView["players"][number] => !!p && p.id !== youId);
+  const drawn = deciding && myTurn ? hand.find((c) => c.id === game.drawnCardId) : undefined;
+  const lifted = hand.find((c) => c.id === raised);
+  const focus = drawn ?? lifted;
+  const canShout = !!me && me.count > 0 && me.count <= 2 && !me.saidUno;
+  const canDraw = myTurn && !deciding;
 
-  const canCallUno = !!me && me.count <= 2 && !me.saidUno && game.phase !== "roundOver";
-  const drawnCard = game.drawnCardId ? game.hand.find((c) => c.id === game.drawnCardId) : null;
+  const effect = (c: UnoCard) => {
+    if (c.kind === "num") return "";
+    const key = c.kind === "reverse" && n === 2 ? "reverse2" : c.kind;
+    const next = myTurn || !youId ? after(game.currentId) : after(youId);
+    return t(`uno.effect.${key}`, { name: next === youId ? t("uno.someone") : lower(next) });
+  };
+  const why = (c: UnoCard) => {
+    if (deciding) return t("uno.onlyDrawn");
+    if (game.pendingDraw > 0) return rules.stacking ? t("uno.needStack", { card: answerCard }) : t("uno.turn.eat", { n: game.pendingDraw });
+    const top = game.topCard;
+    const parts = [colorName(t, game.currentColor)];
+    if (top && !isWild(top)) parts.push(symbolName(t, top.kind, top.value));
+    return t("uno.need", { list: `${parts.join(", ")} ${t("uno.or")} ${t("uno.kind.wild")}` });
+  };
+  const hint = drawn
+    ? `${t("uno.drewThe", { card: theCard(t, drawn) })} ${effect(drawn)}`
+    : lifted
+      ? myTurn
+        ? playable.has(lifted.id) ? effect(lifted) || t("uno.tapAgain") : why(lifted)
+        : effect(lifted)
+      : canShout
+        ? t(me!.count === 1 ? "uno.shoutNow" : "uno.shoutBefore")
+        : "";
 
-  // Status + hint text.
-  const status = myTurn
-    ? game.phase === "decideDrawn"
-      ? t("uno.youDrew")
-      : t("uno.yourTurn")
-    : t("uno.waitingTurn", { name: players[game.currentId]?.name ?? "…" });
-  const hint =
-    !myTurn
-      ? null
-      : game.pendingDraw > 0
-        ? t("uno.pendingHint", { n: game.pendingDraw })
-        : game.phase === "decideDrawn"
-          ? game.mustPlayDrawn
-            ? t("uno.mustPlay")
-            : t("uno.keepOrPlay")
-          : playable.size === 0
-            ? t("uno.noMoves")
-            : t("uno.playHint");
+  const houseRules = [
+    rules.stacking && t("uno.rule.stacking"),
+    rules.drawToMatch && t("uno.rule.drawToMatch"),
+    rules.forcePlay && t("uno.rule.forcePlay"),
+    game.scoreTarget > 0 && t("uno.rule.target", { n: game.scoreTarget }),
+  ].filter((x): x is string => !!x);
+
+  const nextId = after(game.currentId);
+  const nextText = nextId === youId ? t("uno.nextYou") : t("uno.next", { name: lower(nextId) });
 
   return (
-    <div className="relative flex flex-1 flex-col gap-2 pb-2">
-      {/* status */}
-      <div className="text-center">
-        <motion.div
-          key={status}
-          initial={{ opacity: 0, y: -4 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="font-display text-lg font-semibold text-cloud sm:text-xl"
-        >
-          {status}
-        </motion.div>
-        {hint && <div className="mt-0.5 text-xs text-accent sm:text-sm">{hint}</div>}
+    <div className="flex flex-1 flex-col">
+      <div className="short:flex short:items-center short:gap-2">
+        <div className="short:min-w-0 short:flex-1">
+          <StatusBar
+            mine={myTurn}
+            aside={game.scoreTarget > 0 ? t("uno.round", { n: game.round }) : undefined}
+            timer={late}
+          >
+            {status}
+          </StatusBar>
+        </div>
+        <PlayerStrip seats={seats} className="short:mx-0! short:mb-2 short:max-w-[56%] short:px-1! short:py-0!" />
       </div>
+      <Direction dir={game.dir} text={nextText} className="mb-1.5 text-ink short:hidden" />
 
-      {/* opponents */}
-      <div className="flex flex-wrap items-start justify-center gap-2 sm:gap-3">
-        {opponents.map((p) => (
-          <Seat
-            key={p.id}
-            p={p}
-            info={players[p.id]}
-            current={p.id === game.currentId}
-            catchable={game.catchable.includes(p.id)}
-            onCatch={() => gameAction({ type: "catch", targetId: p.id })}
-            catchLabel={t("uno.catch")}
-          />
-        ))}
-      </div>
-
-      {/* centre table: deck · discard · direction · colour */}
-      <div className="relative flex flex-1 items-center justify-center gap-5 py-1 sm:gap-8">
-        <div
-          className="pointer-events-none absolute left-1/2 top-1/2 h-40 w-64 -translate-x-1/2 -translate-y-1/2 rounded-full"
-          style={{ background: `radial-gradient(circle, ${COLOR_GLOW[game.currentColor]}, transparent 70%)` }}
+      <div className="flex flex-1 flex-col gap-1 short:flex-row short:gap-3">
+        <Mat
+          game={game}
+          mine={game.lastEvent?.playerId === youId}
+          canDraw={canDraw}
+          urge={canDraw && playable.size === 0}
+          onDraw={draw}
+          rules={houseRules}
+          eventLine={eventText(t, game, youId, (id) => players[id]?.name ?? "…")}
+          direction={<Direction dir={game.dir} text={nextText} className="hidden short:flex" />}
+          t={t}
         />
 
-        {/* draw pile */}
-        <div className="relative z-10 text-center">
-          <motion.button
-            disabled={!myTurn || game.phase === "decideDrawn"}
-            onClick={draw}
-            whileHover={myTurn && game.phase !== "decideDrawn" ? { scale: 1.05, y: -2 } : undefined}
-            whileTap={myTurn ? { scale: 0.95 } : undefined}
-            animate={
-              myTurn && (game.pendingDraw > 0 || playable.size === 0) && game.phase !== "decideDrawn"
-                ? { boxShadow: "0 0 22px -2px var(--color-accent)" }
-                : { boxShadow: "0 0 0 0 transparent" }
-            }
-            className={`relative rounded-xl ${myTurn && game.phase !== "decideDrawn" ? "cursor-pointer ring-2 ring-accent/70" : "cursor-default"}`}
-          >
-            <CardBack size="table" />
-          </motion.button>
-          <div className="mt-1 text-[0.65rem] text-faint sm:text-xs">
-            {game.pendingDraw > 0 && myTurn ? t("uno.drawN", { n: game.pendingDraw }) : t("uno.draw")} · {game.drawCount}
-          </div>
-        </div>
-
-        {/* discard top */}
-        <div className="relative z-10 text-center">
-          <div style={{ perspective: 600 }}>
-            <AnimatePresence mode="popLayout" initial={false}>
-              {game.topCard && (
-                <motion.div
-                  key={game.topCard.id}
-                  initial={{ rotateZ: -12, scale: 0.8, opacity: 0, y: -8 }}
-                  animate={{ rotateZ: 0, scale: 1, opacity: 1, y: 0 }}
-                  exit={{ opacity: 0 }}
-                  transition={{ type: "spring", stiffness: 280, damping: 20 }}
-                  style={{ filter: `drop-shadow(0 6px 14px ${COLOR_GLOW[game.currentColor]})` }}
-                >
-                  <CardFace card={game.topCard} size="table" />
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
-          {/* pending +N badge */}
-          <AnimatePresence>
-            {game.pendingDraw > 0 && (
-              <motion.div
-                initial={{ scale: 0 }}
-                animate={{ scale: 1 }}
-                exit={{ scale: 0 }}
-                className="absolute -right-3 -top-3 grid h-9 w-9 place-items-center rounded-full bg-rose-500 font-display text-sm font-extrabold text-white shadow-lg"
-              >
-                +{game.pendingDraw}
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </div>
-
-        {/* direction + active colour */}
-        <div className="relative z-10 flex flex-col items-center gap-2">
-          <motion.div
-            key={game.dir}
-            initial={{ rotate: -40, opacity: 0 }}
-            animate={{ rotate: 0, opacity: 1 }}
-            className="text-2xl text-mist"
-            title={t("uno.direction")}
-          >
-            {game.dir === 1 ? "↻" : "↺"}
-          </motion.div>
-          <div
-            className="h-6 w-6 rounded-full ring-2 ring-white/40"
-            style={{ background: COLOR[game.currentColor] }}
-            title={t(`uno.color.${game.currentColor}`)}
-          />
-        </div>
-      </div>
-
-      {/* your hand */}
-      <div className="flex flex-col items-center gap-2">
-        {/* decide-drawn actions */}
-        <AnimatePresence>
-          {myTurn && game.phase === "decideDrawn" && drawnCard && (
-            <motion.div
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0 }}
-              className="flex items-center gap-2 text-xs text-mist"
-            >
-              <span>{t("uno.drewCard")}</span>
-              {!game.mustPlayDrawn && (
-                <Button variant="ghost" onClick={pass} className="px-3 py-1 text-xs">
-                  {t("uno.keep")}
+        {me && (
+          <div ref={dock.ref} className="flex shrink-0 flex-col short:w-[54%] short:justify-end">
+            {game.catchable.map((id) => (
+              <motion.div key={id} initial={{ y: 14, opacity: 0 }} animate={{ y: 0, opacity: 1 }} className="mx-auto mt-1 w-full max-w-md">
+                <Button full variant="danger" onClick={() => gameAction({ type: "catch", targetId: id })}>
+                  {t(rules.unoPenalty === 1 ? "uno.catchOne" : "uno.catch", { name: lower(id), n: rules.unoPenalty })}
                 </Button>
+              </motion.div>
+            ))}
+            <p className="grid place-items-center text-balance py-1 text-center text-sm font-medium leading-tight empty:hidden" aria-live="polite">{hint}</p>
+            <div className="mt-1 flex min-h-13 items-stretch justify-center gap-2 *:max-w-md">
+              {canShout && (
+                <motion.button
+                  type="button"
+                  initial={{ scale: 0.7 }}
+                  animate={{ scale: 1 }}
+                  whileTap={{ scale: 0.94 }}
+                  transition={{ type: "spring", stiffness: 500, damping: 16 }}
+                  onClick={() => gameAction({ type: "callUno" })}
+                  className={cx("rounded-control border-3 border-ink bg-[#ffc933] shrink-0 whitespace-nowrap px-4 font-display text-2xl leading-none text-ink", !drawn && "flex-1")}
+                >
+                  {t("uno.shout")}
+                </motion.button>
               )}
-            </motion.div>
-          )}
-        </AnimatePresence>
+              {drawn ? (
+                <>
+                  <Button className="min-w-0 flex-[2] px-3!" onClick={() => play(drawn)}>{t("uno.playThe", { card: theCard(t, drawn) })}</Button>
+                  {!game.mustPlayDrawn && (
+                    <Button variant="secondary" className="flex-1 px-3!" onClick={() => gameAction({ type: "pass" })}>{t("uno.keep")}</Button>
+                  )}
+                </>
+              ) : canDraw && focus && playable.has(focus.id) ? (
+                <Button className="min-w-0 flex-[2] px-3!" onClick={() => play(focus)}>{t("uno.playThe", { card: theCard(t, focus) })}</Button>
+              ) : canDraw ? (
+                <Button variant={playable.size ? "secondary" : "primary"} className="min-w-0 flex-[2] px-3!" onClick={draw}>
+                  {game.pendingDraw > 0 ? t("uno.drawN", { n: game.pendingDraw }) : t(rules.drawToMatch ? "uno.drawUntil" : "uno.draw")}
+                </Button>
+              ) : null}
+            </div>
 
-        <div className="flex w-full flex-wrap items-end justify-center gap-1.5 sm:gap-2">
-          {game.hand.length === 0 && (
-            <div className="py-4 text-sm text-faint">{t("uno.emptyHand")}</div>
-          )}
-          {game.hand.map((c) => {
-            const can = myTurn && playable.has(c.id);
-            const isDrawn = c.id === game.drawnCardId;
-            return (
-              <motion.button
-                key={c.id}
-                layout
-                onClick={() => onCardClick(c)}
-                disabled={!can}
-                initial={{ opacity: 0, y: 18 }}
-                animate={{ opacity: 1, y: can ? -8 : 0 }}
-                whileHover={can ? { y: -16, scale: 1.05 } : undefined}
-                whileTap={can ? { scale: 0.96 } : undefined}
-                transition={{ type: "spring", stiffness: 320, damping: 24 }}
-                className={`relative rounded-xl ${can ? "cursor-pointer" : "cursor-default"}`}
-                style={{
-                  filter: myTurn && !can ? "brightness(0.55) saturate(0.7)" : "none",
-                  boxShadow: isDrawn ? "0 0 0 3px var(--color-accent)" : can ? "0 0 14px -3px var(--color-accent)" : "none",
-                  borderRadius: "0.75rem",
-                }}
-              >
-                <CardFace card={c} size="hand" />
-              </motion.button>
-            );
-          })}
-        </div>
+            <div role="group" aria-label={t("uno.hand")} className="mt-1 pb-2">
+              <Hand cardWidth={cardWidth} minVisible={30}>
+                {hand.map((c) => {
+                  const can = myTurn && playable.has(c.id);
+                  const up = c.id === raised || c.id === drawn?.id;
+                  return (
+                    <motion.button
+                      key={c.id}
+                      type="button"
+                      aria-label={theCard(t, c)}
+                      aria-disabled={!can}
+                      aria-pressed={up}
+                      onClick={(e) => tap(c, (e.nativeEvent as PointerEvent).pointerType === "touch")}
+                      initial={fresh.has(c.id) ? { y: -90, opacity: 0 } : false}
+                      animate={{ y: up ? -10 : myTurn && !can ? 7 : 0, opacity: 1 }}
+                      whileHover={{ y: can ? -10 : 0 }}
+                      transition={{ type: "spring", stiffness: 420, damping: 30 }}
+                      className={cx("relative block", up && "z-10 outline-3 outline-ink")}
+                      style={{ borderRadius: cardWidth * 0.14 }}
+                    >
+                      <Face card={c} w={cardWidth} veil={myTurn && !can} />
+                    </motion.button>
+                  );
+                })}
+              </Hand>
+            </div>
+          </div>
+        )}
       </div>
 
-      {/* UNO! call button */}
-      <AnimatePresence>
-        {canCallUno && (
-          <motion.button
-            initial={{ scale: 0, rotate: -12 }}
-            animate={{ scale: [1, 1.1, 1], rotate: 0 }}
-            exit={{ scale: 0 }}
-            transition={{ scale: { repeat: Infinity, duration: 1 } }}
-            onClick={callUno}
-            className="fixed bottom-20 right-4 z-40 grid h-16 w-16 place-items-center rounded-full bg-gradient-to-br from-amber-300 to-orange-500 font-display text-base font-extrabold italic text-ink-900 shadow-[0_8px_28px_-4px_rgba(245,158,11,0.7)] sm:bottom-6"
-          >
-            UNO!
-          </motion.button>
-        )}
-      </AnimatePresence>
-
-      {/* colour picker (wilds) */}
-      <AnimatePresence>
-        {pendingWild && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 grid place-items-center bg-ink-900/70 backdrop-blur-sm"
-            onClick={() => setPendingWild(null)}
-          >
-            <motion.div
-              initial={{ scale: 0.8, y: 10 }}
-              animate={{ scale: 1, y: 0 }}
-              exit={{ scale: 0.8, opacity: 0 }}
-              onClick={(e) => e.stopPropagation()}
-              className="glass-strong rounded-3xl p-5 text-center"
-            >
-              <div className="mb-3 font-display text-lg font-semibold text-cloud">{t("uno.pickColor")}</div>
-              <div className="grid grid-cols-2 gap-3">
-                {(["red", "yellow", "green", "blue"] as const).map((c) => (
-                  <motion.button
-                    key={c}
-                    whileHover={{ scale: 1.08 }}
-                    whileTap={{ scale: 0.94 }}
-                    onClick={() => chooseColor(c)}
-                    className="h-20 w-20 rounded-2xl ring-2 ring-white/40 sm:h-24 sm:w-24"
-                    style={{ background: COLOR[c] }}
-                    aria-label={t(`uno.color.${c}`)}
-                  />
-                ))}
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* transient event toast */}
-      <AnimatePresence>
-        {toast && (
-          <motion.div
-            key={toast.id}
-            initial={{ opacity: 0, scale: 0.7, y: -10 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.8 }}
-            className="pointer-events-none fixed inset-x-0 top-24 z-40 flex justify-center"
-          >
-            <span
-              className={`rounded-full px-4 py-1.5 font-display text-lg font-bold shadow-xl ${
-                toast.tone === "amber"
-                  ? "bg-amber-400 text-ink-900"
-                  : toast.tone === "rose"
-                    ? "bg-rose-500 text-white"
-                    : "bg-white/15 text-cloud"
-              }`}
-            >
-              {toast.text}
-            </span>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* round scoreboard interstitial (points-match only) */}
-      <AnimatePresence>
-        {game.phase === "roundOver" && (
-          <RoundOver game={game} players={players} youId={youId} t={t} />
-        )}
-      </AnimatePresence>
+      <ColorSheet
+        open={!!wildId}
+        hand={game.hand}
+        note={wildId ? effect(game.hand.find((c) => c.id === wildId) ?? game.hand[0]) : ""}
+        onClose={() => setWildId(null)}
+        onPick={(color) => {
+          gameAction({ type: "play", cardId: wildId!, color });
+          setWildId(null);
+        }}
+        t={t}
+      />
     </div>
   );
 }
 
-/* ── round-over interstitial (match to a points target) ──────────────────── */
-function RoundOver({
-  game,
-  players,
-  youId,
-  t,
+/** Ids that just joined the hand (they get to fly in; the others stay put). */
+function useFresh(hand: UnoCard[]) {
+  const known = useRef<Set<string> | null>(null);
+  const fresh = new Set(known.current ? hand.filter((c) => !known.current!.has(c.id)).map((c) => c.id) : []);
+  useEffect(() => {
+    known.current = new Set(hand.map((c) => c.id));
+  }, [hand]);
+  return fresh;
+}
+
+/** An arrow under the row of players, pointing the way the turn travels. */
+function Direction({ dir, text, className }: { dir: 1 | -1; text: string; className?: string }) {
+  return (
+    <div className={cx("mx-auto flex w-full max-w-sm shrink-0 items-center gap-2 text-sm font-semibold leading-none", className)}>
+      {[0, 1].map((side) => {
+        const head = dir === 1 ? side === 1 : side === 0;
+        const line = (
+          <motion.svg
+            key={`${side}${dir}`}
+            initial={{ scaleX: 0 }}
+            animate={{ scaleX: 1 }}
+            transition={{ duration: 0.3, delay: head ? 0.12 : 0 }}
+            style={{ originX: dir === 1 ? 0 : 1 }}
+            viewBox="0 0 100 14"
+            preserveAspectRatio={side ? "xMaxYMid slice" : "xMinYMid slice"}
+            className="h-3.5 min-w-0 flex-1"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={3}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden
+          >
+            <path d={head ? (side ? "M2 7h94M89 2l7 5-7 5" : "M98 7H4M11 2L4 7l7 5") : "M2 7h96"} />
+          </motion.svg>
+        );
+        return side === 0 ? [line, <span key="text" className="max-w-[60%] truncate py-0.5">{text}</span>] : line;
+      })}
+    </div>
+  );
+}
+
+/* ── The mat ────────────────────────────────────────────────────────────── */
+function Mat({
+  game, mine, canDraw, urge, onDraw, rules, eventLine, direction, t,
 }: {
   game: UnoView;
-  players: Record<string, Player>;
-  youId: string | null;
-  t: (k: string, p?: Record<string, string | number>) => string;
+  mine: boolean;
+  canDraw: boolean;
+  /** Nothing else to do than draw. */
+  urge: boolean;
+  onDraw: () => void;
+  rules: string[];
+  eventLine: string | null;
+  direction: ReactNode;
+  t: T;
 }) {
-  const room = useStore((s) => s.room);
-  const gameAction = useStore((s) => s.gameAction);
-  const isHost = room?.hostId === youId;
-  const winner = game.roundWinnerId ? players[game.roundWinnerId] : null;
-  const gained = game.roundWinnerId ? game.roundPoints?.[game.roundWinnerId] ?? 0 : 0;
-  const rows = [...game.players].sort((a, b) => b.score - a.score);
+  const zone = useSize<HTMLDivElement>();
+  const w = Math.max(44, Math.min((zone.height - 34) / 1.5, (zone.width - 24) / 2.6, 210));
+  const paint = PAINT[game.currentColor];
+  const under = useUnder(game.topCard);
+  const tilt = (id: string) => ((parseInt(id.slice(1), 10) || 0) % 9) - 4;
+  const ev = game.lastEvent;
+  const flying = ev && (ev.type === "draw" || ev.type === "catch") ? Math.min(ev.count ?? 0, 4) : 0;
 
   return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      className="fixed inset-0 z-50 grid place-items-center bg-ink-900/70 p-4 backdrop-blur-sm"
+    <section
+      className="relative min-h-40 flex-1 overflow-hidden rounded-panel transition-colors duration-300"
+      style={{ background: paint.fill, color: paint.on }}
     >
-      <GlassCard
-        strong
-        className="w-full max-w-sm p-6 text-center"
-        initial={{ scale: 0.9, y: 16 }}
-        animate={{ scale: 1, y: 0 }}
-      >
-        <div className="text-5xl">🎴</div>
-        <div className="mt-2 font-display text-2xl font-semibold text-cloud">
-          {winner ? t("uno.roundWon", { name: winner.name }) : t("uno.roundOver")}
+      <div className="absolute inset-0 flex flex-col px-3.5 pb-2.5 pt-2.5 sm:px-6 sm:py-4 short:px-4 short:py-2">
+        <div className="flex shrink-0 items-start justify-between gap-3 lg:absolute lg:inset-x-6 lg:top-5">
+          <motion.h2
+            key={game.currentColor}
+            initial={{ scale: 0.7, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            transition={{ type: "spring", stiffness: 380, damping: 20 }}
+            style={{ originX: 0 }}
+            aria-label={t("uno.colorNow", { color: colorName(t, game.currentColor) })}
+            className="flex items-center gap-2 font-display text-3xl leading-none sm:text-5xl lg:text-6xl short:text-2xl"
+          >
+            <span className="*:h-[0.72em] *:w-[0.72em]"><Suit color={game.currentColor} size={24} /></span>
+            {t(`uno.color.${game.currentColor}`)}
+          </motion.h2>
+          {rules.length > 0 && (
+            <p className="max-w-[58%] text-balance text-right first-letter:uppercase text-xs font-medium leading-snug sm:text-sm">{rules.join(", ")}</p>
+          )}
         </div>
-        <div className="mt-1 text-sm text-accent">+{gained} {t("uno.points")}</div>
-        <div className="mt-1 text-xs text-faint">{t("uno.target", { n: game.scoreTarget })}</div>
-        <ul className="mt-4 flex flex-col gap-2 text-left">
+        {direction}
+
+        <div ref={zone.ref} className="min-h-0 flex-1">
+          {zone.height > 0 && (
+            <div className="flex h-full items-center justify-center" style={{ gap: w * 0.35 }}>
+              <div className="relative flex flex-col items-center gap-1.5">
+                <motion.button
+                  type="button"
+                  disabled={!canDraw}
+                  onClick={onDraw}
+                  aria-label={t("uno.drawHere")}
+                  whileHover={canDraw ? { y: -4 } : undefined}
+                  whileTap={canDraw ? { scale: 0.96 } : undefined}
+                  className={cx("relative block", urge && "outline-4 outline-offset-4 outline-current")}
+                  style={{ borderRadius: w * 0.14 }}
+                >
+                  <span className="absolute left-[4px] top-[5px]"><Back w={w} /></span>
+                  <span className="relative block"><Back w={w} /></span>
+                </motion.button>
+                {/* cards leaving the pile */}
+                {Array.from({ length: flying }, (_, i) => (
+                  <motion.span
+                    key={`${ev!.at}-${i}`}
+                    className="pointer-events-none absolute left-0 top-0"
+                    initial={{ y: 0, opacity: 1 }}
+                    animate={{ y: mine ? 190 : -190, x: 24 * (i - 1), rotate: 12 * (i - 1), opacity: 0 }}
+                    transition={{ duration: 0.35, delay: i * 0.07 }}
+                  >
+                    <Back w={w} />
+                  </motion.span>
+                ))}
+                <span className={cx("whitespace-nowrap text-sm font-medium leading-none tabular-nums", zone.height < 84 && "hidden")}>
+                  {t(game.drawCount === 1 ? "uno.pileOne" : "uno.pile", { n: game.drawCount })}
+                </span>
+              </div>
+
+              <div className="relative mb-5" style={{ width: w, height: w * 1.5 }}>
+                {under && (
+                  <span className="absolute inset-0" style={{ transform: `rotate(${tilt(under.id) * 2.2 - 7}deg)` }}>
+                    <Face card={under} w={w} veil />
+                  </span>
+                )}
+                {game.topCard && (
+                  <motion.span
+                    key={game.topCard.id}
+                    className="absolute inset-0"
+                    initial={ev ? { y: mine ? 200 : -200, rotate: 24, scale: 0.8 } : false}
+                    animate={{ y: 0, rotate: tilt(game.topCard.id), scale: 1 }}
+                    transition={{ duration: 0.28, ease: [0.2, 0.8, 0.3, 1] }}
+                    aria-label={theCard(t, game.topCard)}
+                    role="img"
+                  >
+                    <Face card={game.topCard} w={w} />
+                  </motion.span>
+                )}
+                <AnimatePresence>
+                  {game.pendingDraw > 0 && (
+                    <motion.span
+                      key={game.pendingDraw}
+                      initial={{ scale: 0, rotate: -30 }}
+                      animate={{ scale: 1, rotate: 0 }}
+                      exit={{ scale: 0 }}
+                      transition={{ type: "spring", stiffness: 420, damping: 16 }}
+                      className="pebble-c absolute grid place-items-center bg-ink font-display leading-none text-paper"
+                      style={{ width: Math.max(52, w * 0.62), height: Math.max(48, w * 0.58), right: -w * 0.26, bottom: -w * 0.1, fontSize: Math.max(24, w * 0.3), boxShadow: "0 0 0 3px #fff" }}
+                    >
+                      +{game.pendingDraw}
+                    </motion.span>
+                  )}
+                </AnimatePresence>
+              </div>
+            </div>
+          )}
+        </div>
+
+        <motion.p
+          key={ev?.at ?? 0}
+          initial={{ y: 8, opacity: 0 }}
+          animate={{ y: 0, opacity: 1 }}
+          transition={{ duration: 0.2 }}
+          aria-live="polite"
+          className="shrink-0 text-balance text-center font-semibold leading-tight sm:text-lg short:text-sm"
+        >
+          {eventLine}
+        </motion.p>
+      </div>
+    </section>
+  );
+}
+
+/** The card that was on top just before, so the pile looks like a pile. */
+function useUnder(top: UnoCard | null) {
+  const last = useRef<{ top: UnoCard | null; under: UnoCard | null }>({ top, under: null });
+  if (last.current.top?.id !== top?.id) last.current = { top, under: last.current.top };
+  return last.current.under;
+}
+
+/* ── Wild: pick a colour ────────────────────────────────────────────────── */
+function ColorSheet({
+  open, hand, note, onClose, onPick, t,
+}: {
+  open: boolean;
+  hand: UnoCard[];
+  note: string;
+  onClose: () => void;
+  onPick: (c: UnoColor) => void;
+  t: T;
+}) {
+  return (
+    <Sheet open={open} onClose={onClose} title={t("uno.pickColor")}>
+      <p className="mb-3 leading-snug">{note}</p>
+      <div className="grid grid-cols-2 gap-3 short:grid-cols-4">
+        {UNO_COLORS.map((c) => {
+          const have = hand.filter((x) => x.color === c).length;
+          return (
+            <motion.button
+              key={c}
+              type="button"
+              whileTap={{ scale: 0.95 }}
+              onClick={() => onPick(c)}
+              className="piece flex min-h-28 flex-col items-center justify-center gap-1.5 rounded-panel px-2 py-4 leading-none"
+              style={{ background: PAINT[c].fill, color: PAINT[c].on }}
+            >
+              <Suit color={c} size={30} />
+              <span className="font-display text-3xl leading-none">{t(`uno.color.${c}`)}</span>
+              <span className="text-sm font-medium">{have ? t("uno.pickHave", { n: have }) : t("uno.pickNone")}</span>
+            </motion.button>
+          );
+        })}
+      </div>
+    </Sheet>
+  );
+}
+
+/* ── Between rounds (points match) ──────────────────────────────────────── */
+function RoundOver({ room, game, players, youId, t }: Shared) {
+  const gameAction = useStore((s) => s.gameAction);
+  const id = game.roundWinnerId ?? "";
+  const winner = players[id];
+  const gained = game.roundPoints?.[id] ?? 0;
+  const rows = [...game.players].filter((p) => players[p.id]).sort((a, b) => b.score - a.score);
+  return (
+    <div className="flex flex-1 flex-col">
+      <StatusBar
+        mine={false}
+        aside={t("uno.round", { n: game.round })}
+        timer={game.turnDeadline ? { start: game.turnDeadline - 25_000, deadline: game.turnDeadline } : undefined}
+      >
+        {t("uno.nextAuto")}
+      </StatusBar>
+      <div className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center gap-3 py-2 short:grid short:max-w-4xl short:grid-cols-2 short:content-center short:gap-x-6">
+        <motion.div initial={{ scale: 0.85, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ duration: 0.25 }} className="flex items-center justify-center gap-4">
+          {winner && <Avatar emoji={winner.avatar} color={winner.color} size={72} />}
+          <div className="min-w-0">
+            <h2 className="text-balance font-display text-2xl leading-none sm:text-3xl">{id === youId ? t("uno.roundWonYou") : t("uno.roundWon", { name: winner?.name ?? "…" })}</h2>
+            <p className="mt-1.5 text-lg font-bold">{t("uno.gained", { n: gained })}</p>
+            <p className="text-sm leading-tight text-soft">{t("uno.gainedWhy")}</p>
+          </div>
+        </motion.div>
+        <ol className="rounded-panel bg-paper px-4 py-1 short:row-span-3" aria-label={t("uno.rule.target", { n: game.scoreTarget })}>
           {rows.map((r) => {
             const p = players[r.id];
-            const pct = Math.min(100, Math.round((r.score / Math.max(1, game.scoreTarget)) * 100));
             return (
-              <li key={r.id} className="relative overflow-hidden rounded-xl bg-white/5 px-3 py-2">
-                <div
-                  className="absolute inset-y-0 left-0 -z-0 bg-accent/15"
-                  style={{ width: `${pct}%` }}
-                />
-                <div className="relative flex items-center gap-2.5">
-                  {p && <Avatar emoji={p.avatar} color={p.color} size={26} />}
-                  <span className={`flex-1 truncate text-sm ${r.id === youId ? "text-accent" : "text-cloud"}`}>
-                    {p?.name ?? "—"}
-                  </span>
-                  <span className="font-display tabular-nums text-cloud">{r.score}</span>
-                </div>
+              <li key={r.id} className="flex min-h-11 items-center gap-3 border-b border-line py-1 last:border-0 short:min-h-8 short:py-0.5">
+                <Avatar emoji={p.avatar} color={p.color} size={28} />
+                <span className="w-24 shrink-0 truncate font-semibold sm:w-36">{r.id === youId ? t("common.youCap") : p.name}</span>
+                <span className="h-2.5 min-w-0 flex-1 overflow-hidden rounded-full bg-ink/10">
+                  <span className="block h-full rounded-full bg-ink" style={{ width: `${Math.min(100, (r.score / game.scoreTarget) * 100)}%` }} />
+                </span>
+                <span className="w-9 text-right font-bold tabular-nums">{r.score}</span>
               </li>
             );
           })}
-        </ul>
-        {isHost ? (
-          <Button full onClick={() => gameAction({ type: "next" })} className="mt-5">
-            {t("uno.nextRound")}
-          </Button>
-        ) : (
-          <div className="mt-5 text-sm text-mist">{t("common.waitingHost")}</div>
-        )}
-      </GlassCard>
-    </motion.div>
+        </ol>
+        <p className="-mt-2 text-center text-sm text-soft first-letter:uppercase">{t("uno.rule.target", { n: game.scoreTarget })}</p>
+        <div className="sticky bottom-0 bg-table pb-1 pt-1">
+          <HostAction room={room} label={t("uno.nextRound")} onClick={() => gameAction({ type: "next" })} />
+        </div>
+      </div>
+    </div>
   );
 }
 
-/* ── final results ───────────────────────────────────────────────────────── */
-function UnoResults({
-  game,
-  players,
-  youId,
-  t,
-}: {
-  game: UnoView;
-  players: Record<string, Player>;
-  youId: string | null;
-  t: (k: string, p?: Record<string, string | number>) => string;
-}) {
-  const room = useStore((s) => s.room);
-  const toLobby = useStore((s) => s.toLobby);
-  const retry = useStore((s) => s.retry);
-  const isHost = room?.hostId === youId;
-  const winnerId = game.matchWinnerId;
-  // Single round → lowest cards / the emptied hand won; match → highest score.
-  const rows = [...game.players].sort((a, b) => {
-    if (a.id === winnerId) return -1;
-    if (b.id === winnerId) return 1;
-    return b.score - a.score;
-  });
-
+/* ── The end ────────────────────────────────────────────────────────────── */
+function End({ room, game, players, youId, t }: Shared) {
+  const win = game.matchWinnerId;
+  const match = game.scoreTarget > 0;
+  const rows = game.players
+    .filter((p) => players[p.id])
+    .sort((a, b) => Number(b.id === win) - Number(a.id === win) || (match ? b.score - a.score : a.count - b.count));
+  const value = (p: UnoView["players"][number]) => (match ? p.score : p.count);
+  let rank = 0;
   return (
-    <div className="grid flex-1 place-items-center">
-      <Celebration auto={winnerId === youId} />
-      <GlassCard
-        strong
-        className="w-full max-w-md p-7 text-center"
-        initial={{ opacity: 0, scale: 0.92, y: 20 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        transition={{ type: "spring", stiffness: 200, damping: 20 }}
-      >
-        <motion.div
-          className="text-6xl"
-          initial={{ scale: 0, rotate: -30 }}
-          animate={{ scale: 1, rotate: 0 }}
-          transition={{ type: "spring", stiffness: 240, damping: 14, delay: 0.15 }}
-        >
-          🏆
-        </motion.div>
-        <div className="mt-2 font-display text-2xl font-semibold text-cloud sm:text-3xl">
-          {winnerId ? t("uno.winner", { name: players[winnerId]?.name ?? "—" }) : t("uno.gameOver")}
-        </div>
-        <ul className="mt-5 flex flex-col gap-2 text-left">
-          {rows.map((r, i) => {
-            const p = players[r.id];
-            return (
-              <motion.li
-                key={r.id}
-                initial={{ opacity: 0, x: -16 }}
-                animate={{ opacity: 1, x: 0 }}
-                transition={{ delay: 0.3 + i * 0.1, type: "spring", stiffness: 220, damping: 22 }}
-                className={`flex items-center gap-2.5 rounded-xl px-3 py-2.5 ${
-                  r.id === winnerId ? "bg-accent/15" : "bg-white/5"
-                }`}
-              >
-                <span className="w-5 text-center text-sm text-faint">{i === 0 ? "👑" : i + 1}</span>
-                {p && <Avatar emoji={p.avatar} color={p.color} size={30} ring={r.id === winnerId} />}
-                <span className={`flex-1 truncate text-sm sm:text-base ${r.id === youId ? "text-accent" : "text-cloud"}`}>
-                  {p?.name ?? "—"}
-                </span>
-                {game.scoreTarget > 0 && (
-                  <span className="font-display text-lg tabular-nums text-cloud">{r.score}</span>
-                )}
-              </motion.li>
-            );
-          })}
-        </ul>
-        {isHost ? (
-          <div className="mt-6 flex flex-col gap-2">
-            <Button full onClick={toLobby}>
-              {t("common.backToLobby")}
-            </Button>
-            <Button full variant="ghost" onClick={retry}>
-              {t("common.retry")}
-            </Button>
-          </div>
-        ) : (
-          <div className="mt-6 text-sm text-mist">{t("common.waitingHost")}</div>
-        )}
-      </GlassCard>
-    </div>
+    <Results
+      room={room}
+      title={!win ? t("uno.gameOver") : win === youId ? t("uno.winnerYou") : t("uno.winner", { name: players[win]?.name ?? "…" })}
+      subtitle={match ? t(game.round === 1 ? "uno.allInOne" : "uno.allIn", { n: game.round }) : undefined}
+      ranks={rows.map((p, i) => {
+        // The winner stands alone; the others share a rank when tied.
+        if (i < 2 || value(p) !== value(rows[i - 1])) rank = i + 1;
+        return {
+          player: players[p.id],
+          rank,
+          score: match ? t("uno.points", { n: p.score }) : p.count === 0 ? t("uno.emptied") : t(p.count === 1 ? "uno.card" : "uno.cards", { n: p.count }),
+        };
+      })}
+    />
   );
 }

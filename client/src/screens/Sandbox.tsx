@@ -5,6 +5,7 @@ import { SANDBOX_SHAPES, type SandboxOp, type SandboxShape } from "@shared";
 import { socket } from "@/lib/socket";
 import { playSound } from "@/lib/sound";
 import { useT } from "@/lib/useT";
+import { IconButton } from "@/components/primitives";
 
 /* A transparent physics layer over the live page: the real cards (.sandbox-solid)
  * become rigid blocks you stack shapes on. Clicks pass through to the page except
@@ -17,8 +18,8 @@ const SHAPES = SANDBOX_SHAPES;
 
 /** Shared fill palette (colorIdx indexes into it, so colors match across peers). */
 const PALETTE = [
-  "#fb7185", "#fb923c", "#facc15", "#4ade80",
-  "#38bdf8", "#a78bfa", "#f472b6", "#6ee7d6",
+  "#ff8f66", "#ffe066", "#74cf9a", "#7cc8f2",
+  "#a7b4ff", "#d4a5f0", "#ff9eaa", "#ffffff",
 ];
 
 const MAX_BODIES = 180;
@@ -144,7 +145,7 @@ export function Sandbox({ onBack, shared }: { onBack: () => void; shared: boolea
       const g = GEO[shape];
       const opts: Matter.IBodyDefinition = {
         restitution: 0.45, friction: 0.3, frictionAir: 0.005,
-        render: { fillStyle: color, strokeStyle: "rgba(255,255,255,0.3)", lineWidth: 2 },
+        render: { fillStyle: color, strokeStyle: "#14203a", lineWidth: 2.5 },
       };
       let body: Matter.Body;
       switch (shape) {
@@ -217,39 +218,22 @@ export function Sandbox({ onBack, shared }: { onBack: () => void; shared: boolea
     >
       <canvas ref={canvasRef} className="absolute inset-0 h-full w-full touch-none" />
 
-      <div className="pointer-events-auto absolute right-3 top-1/2 flex -translate-y-1/2 flex-col items-center gap-2 rounded-2xl glass-strong p-2 shadow-[0_24px_70px_-24px_rgba(0,0,0,0.7)]">
-        <span className="px-1 pb-0.5 text-base" title={t("landing.sandbox")}>{shared ? "🌐" : "🧩"}</span>
+      <div className="pointer-events-auto absolute inset-x-0 bottom-0 mx-auto flex w-fit max-w-full items-center rounded-t-panel bg-paper px-2 pb-[max(0.375rem,env(safe-area-inset-bottom))] pt-1.5 sm:bottom-4 sm:rounded-panel sm:pb-1.5">
         {SHAPES.map((shape) => (
-          <motion.button
+          <button
             key={shape}
+            type="button"
             onClick={() => api.current?.spawn(shape)}
-            whileHover={{ scale: 1.08 }}
-            whileTap={{ scale: 0.9 }}
             title={t(`sb.shape.${shape}`)}
             aria-label={t(`sb.shape.${shape}`)}
-            className="grid h-11 w-11 place-items-center rounded-xl bg-white/5 text-cloud transition hover:bg-white/12"
+            className="grid h-11 w-10 place-items-center rounded-control transition hover:bg-ink/8 active:scale-90 sm:w-11"
           >
             <ShapeIcon shape={shape} />
-          </motion.button>
+          </button>
         ))}
-        <span className="mx-1 my-0.5 h-px w-7 bg-white/10" />
-        <span className="text-[0.6rem] tabular-nums text-faint">{count}</span>
-        <button
-          onClick={() => api.current?.clear()}
-          title={t("sb.clear")}
-          aria-label={t("sb.clear")}
-          className="grid h-9 w-11 place-items-center rounded-xl bg-white/5 text-cloud transition hover:bg-white/12"
-        >
-          🗑
-        </button>
-        <button
-          onClick={onBack}
-          title={t("sb.back")}
-          aria-label={t("sb.back")}
-          className="grid h-9 w-11 place-items-center rounded-xl bg-white/5 text-cloud transition hover:bg-rose-500/20"
-        >
-          ✕
-        </button>
+        <span className="mx-1 h-7 w-px bg-line" />
+        <IconButton icon="trash" label={t("sb.clear")} disabled={count === 0} onClick={() => api.current?.clear()} />
+        <IconButton icon="close" label={t("common.close")} onClick={onBack} />
       </div>
     </motion.div>
   );

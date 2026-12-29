@@ -1,6 +1,6 @@
 // Deterministic unit tests for Devine 9. No server/network needed.
 import { devine9 } from "../server/src/games/devine9.js";
-import { pickRound, themeCount } from "../server/src/games/devine9Themes.js";
+import { devine9Bank, pickRound, themeCount } from "../server/src/games/devine9Themes.js";
 
 let pass = 0;
 const ok = (c: unknown, m: string) => {
@@ -175,6 +175,60 @@ for (const lang of ["fr", "en"] as const) {
     if (!r.bomb || distinct.has(r.bomb)) bad++;
   }
   ok(bad === 0, `d9: ${lang} every theme yields 9 distinct answers + a clean bomb`);
+}
+
+// L. The reveal moves on by itself, but never cuts a correction short.
+{
+  const s = begun();
+  devine9.action(s, "b", { type: "start" }, P);
+  devine9.tick(s, s.deadline);
+  const end = s.deadline;
+  devine9.action(s, "b", { type: "validate", index: 0 }, { now: end - 1, isHost: false });
+  ok(s.deadline > end && devine9.tick(s, end) === false, "d9: a late correction buys a little more time");
+  devine9.tick(s, s.deadline);
+  ok(s.phase === "play" && s.turnIndex === 1 && !s.started, "d9: an absent host doesn't freeze the reveal");
+  ok(devine9.tick(s, 1e12) === false, "d9: the next card waits for its checker");
+}
+
+// M. Once read aloud, the theme (and only the theme) is shown to the guessers.
+{
+  const s = begun();
+  ok((devine9.playerView!(s, "a") as any).spokenPrompt === null, "d9: no theme before the timer starts");
+  devine9.action(s, "b", { type: "start" }, P);
+  const v = devine9.playerView!(s, "a") as any;
+  ok(v.spokenPrompt === s.round.prompt && v.answers === null && v.bomb === null, "d9: then the theme, never the answers or the bomb");
+  ok(devine9.action(s, "b", { type: "validate", index: 0.5 }, P) === false, "d9: a bogus index is refused");
+}
+
+// M2. Absent card holders: past a delay the guessers (or the host) start the timer.
+{
+  const s = begun();
+  const at = (devine9.playerView!(s, "a") as any).anyoneStartsAt;
+  ok(at === 1000 + 60_000, "d9: the delay before anyone can start is shown");
+  ok(devine9.action(s, "a", { type: "start" }, { now: at - 1, isHost: true }) === false, "d9: not before the delay");
+  ok(devine9.action(s, "c", { type: "start" }, { now: at, isHost: false }) === true && s.started && s.deadline === at + 60_000,
+    "d9: then a guesser can launch the timer");
+  ok((devine9.playerView!(s, "a") as any).anyoneStartsAt === null, "d9: the delay is gone once started");
+  ok(devine9.action(s, "a", { type: "validate", index: 0 }, { now: at, isHost: true }) === false, "d9: starting it doesn't let them tick");
+}
+
+// M3. Two card holders ticking the same answer at once don't cancel each other.
+{
+  const s = begun();
+  devine9.action(s, "b", { type: "start" }, P);
+  devine9.action(s, "b", { type: "validate", index: 4, on: true }, P);
+  ok(devine9.action(s, "d", { type: "validate", index: 4, on: true }, P) === false && s.found[4] === true, "d9: a double tick stays ticked");
+  devine9.action(s, "b", { type: "bomb", on: true }, P);
+  ok(devine9.action(s, "d", { type: "bomb", on: true }, P) === false && s.bombHit === true, "d9: same for the bomb");
+}
+
+// N. Banks: distinct answers, no duplicate theme, a bomb is never an answer.
+for (const lang of ["fr", "en"] as const) {
+  const bank = devine9Bank(lang);
+  ok(new Set(bank.map((t) => t.prompt)).size === bank.length && bank.length >= 60, `d9: ${lang} themes are distinct (60+)`);
+  ok(bank.every((t) => new Set(t.answers).size === t.answers.length && t.answers.length >= 9 &&
+      t.bombs.length >= 4 && !t.bombs.some((b) => t.answers.includes(b))),
+    `d9: ${lang} themes have clean answers and bombs`);
 }
 
 console.log(`\n🎉 All ${pass} devine9 checks passed.`);

@@ -19,6 +19,14 @@ import { pickRound, type Devine9Round } from "./devine9Themes.js";
 
 const BOMB_PENALTY = 5;
 const WORDS = 9;
+/** The reveal moves on by itself, so an absent host can't freeze the game. */
+const REVEAL_MS = 60_000;
+/** A late correction always leaves at least this long to make another. */
+const CORRECTION_MS = 15_000;
+
+/** Card holders who don't launch the timer: past this, anyone on the guessing
+ *  team (or the host) can, so nobody's absence freezes the game. */
+const START_GRACE_MS = 60_000;
 
 const other = (t: Devine9Team): Devine9Team => (t === "red" ? "blue" : "red");
 
@@ -35,6 +43,8 @@ interface D9State {
   found: boolean[];
   bombHit: boolean;
   started: boolean;
+  /** Epoch ms from which the guessing team or the host may start the timer. */
+  anyoneStartsAt: number;
   deadline: number;
   scores: Record<Devine9Team, number>;
   roundPoints: number | null;
@@ -55,6 +65,7 @@ function beginTurn(s: D9State, now: number) {
   s.found = Array(WORDS).fill(false);
   s.bombHit = false;
   s.started = false;
+  s.anyoneStartsAt = now + START_GRACE_MS;
   s.deadline = 0;
   s.roundPoints = null;
   s.phase = "play";
@@ -66,21 +77,34 @@ function turnPoints(s: D9State): number {
 }
 
 /** Close the current turn: commit points to the guessing team, reveal the card. */
-function endTurn(s: D9State) {
+function endTurn(s: D9State, now: number) {
   s.roundPoints = turnPoints(s);
   s.scores[s.activeTeam] += s.roundPoints;
   s.started = false;
   s.phase = "reveal";
+  s.deadline = now + REVEAL_MS;
 }
 
 /** Re-bank the turn's points after a reveal-time correction (the checker fixing
  *  answers they didn't hear before the buzzer). Applies only the delta so the
  *  committed score stays consistent. */
-function syncRevealScore(s: D9State) {
+function syncRevealScore(s: D9State, now: number) {
   const prev = s.roundPoints ?? 0;
   const next = turnPoints(s);
   s.scores[s.activeTeam] += next - prev;
   s.roundPoints = next;
+  s.deadline = Math.max(s.deadline, now + CORRECTION_MS);
+}
+
+/** Leave the reveal: the other team's turn, or the final result. */
+function nextTurn(s: D9State, now: number) {
+  if (s.turnIndex + 1 >= s.totalTurns) {
+    finish(s);
+    return;
+  }
+  s.turnIndex += 1;
+  s.activeTeam = other(s.activeTeam);
+  beginTurn(s, now);
 }
 
 function finish(s: D9State) {
@@ -111,6 +135,7 @@ export const devine9: GameEngine<D9State> = {
       found: Array(WORDS).fill(false),
       bombHit: false,
       started: false,
+      anyoneStartsAt: 0,
       deadline: 0,
       scores: { red: 0, blue: 0 },
       roundPoints: null,
@@ -128,6 +153,7 @@ export const devine9: GameEngine<D9State> = {
 
     if (a.type === "setTeam") {
       if (state.phase !== "setup") return false;
+      if (a.team !== "red" && a.team !== "blue") return false;
       state.members[pid] = a.team;
       return true;
     }
@@ -139,11 +165,14 @@ export const devine9: GameEngine<D9State> = {
       return true;
     }
 
-    // Only the checker team drives a turn (start / validate / bomb).
+    // Only the checker team drives a turn (validate / bomb, and start at first).
     const isChecker = state.members[pid] === checkerTeam(state);
 
     if (a.type === "start") {
-      if (state.phase !== "play" || state.started || !isChecker) return false;
+      if (state.phase !== "play" || state.started) return false;
+      const late = ctx.now >= state.anyoneStartsAt;
+      if (!isChecker && !(late && (ctx.isHost || state.members[pid] === state.activeTeam)))
+        return false;
       state.started = true;
       state.deadline = ctx.now + state.turnMs;
       return true;
@@ -151,31 +180,32 @@ export const devine9: GameEngine<D9State> = {
 
     if (a.type === "validate") {
       if (!isChecker) return false;
-      if (a.index < 0 || a.index >= WORDS) return false;
+      if (!Number.isInteger(a.index) || a.index < 0 || a.index >= WORDS) return false;
+      if (a.on === state.found[a.index]) return false; // a teammate was faster
       if (state.phase === "play" && state.started) {
         state.found[a.index] = !state.found[a.index];
-        if (state.found.every(Boolean)) endTurn(state); // all 9 → end early
+        if (state.found.every(Boolean)) endTurn(state, ctx.now); // all 9 → end early
         return true;
       }
       // Correction window: tick / untick mis-heard answers after the buzzer,
       // while the card is revealed. The team's banked points adjust live.
       if (state.phase === "reveal") {
         state.found[a.index] = !state.found[a.index];
-        syncRevealScore(state);
+        syncRevealScore(state, ctx.now);
         return true;
       }
       return false;
     }
 
     if (a.type === "bomb") {
-      if (!isChecker) return false;
+      if (!isChecker || a.on === state.bombHit) return false;
       if (state.phase === "play" && state.started) {
         state.bombHit = !state.bombHit; // toggle (misclick-safe); timer keeps running
         return true;
       }
       if (state.phase === "reveal") {
         state.bombHit = !state.bombHit;
-        syncRevealScore(state);
+        syncRevealScore(state, ctx.now);
         return true;
       }
       return false;
@@ -183,13 +213,7 @@ export const devine9: GameEngine<D9State> = {
 
     if (a.type === "next") {
       if (state.phase !== "reveal" || !ctx.isHost) return false;
-      if (state.turnIndex + 1 >= state.totalTurns) {
-        finish(state);
-      } else {
-        state.turnIndex += 1;
-        state.activeTeam = other(state.activeTeam);
-        beginTurn(state, ctx.now);
-      }
+      nextTurn(state, ctx.now);
       return true;
     }
 
@@ -197,9 +221,10 @@ export const devine9: GameEngine<D9State> = {
   },
 
   tick(state, now): boolean {
-    if (state.phase !== "play" || !state.started) return false;
     if (now < state.deadline) return false;
-    endTurn(state);
+    if (state.phase === "play" && state.started) endTurn(state, now);
+    else if (state.phase === "reveal") nextTurn(state, now);
+    else return false;
     return true;
   },
 
@@ -240,12 +265,14 @@ function d9View(state: D9State, viewer: string | null): Devine9View {
     turn: state.turnIndex + 1,
     totalTurns: state.totalTurns,
     prompt: showCard ? state.round?.prompt ?? null : null,
+    spokenPrompt: state.started || revealAll ? state.round?.prompt ?? null : null,
     answers: showCard ? state.round?.answers ?? null : null,
     bomb: showCard ? state.round?.bomb ?? null : null,
     found: state.found.slice(),
     foundCount: state.found.filter(Boolean).length,
     bombHit: state.bombHit,
     started: state.started,
+    anyoneStartsAt: state.phase === "play" && !state.started ? state.anyoneStartsAt : null,
     deadline: state.deadline,
     turnSec: state.turnSec,
     scores: { ...state.scores },

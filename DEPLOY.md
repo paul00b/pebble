@@ -66,7 +66,7 @@ Once the public URL works, you can lock the Socket.IO handshake to it: in
 
 - **Don't** forward port 3001 on your router. Keep it LAN-only; Cloudflare reaches it
   through the tunnel.
-- **Memory:** Bomb Party loads large word lists on first play (~600k words, a few hundred MB
+- **Memory:** Bomb Party loads large word lists on first play (~740k words, a few hundred MB
   RAM). Give the container a little headroom (≈512 MB–1 GB).
 - **State is in-memory and ephemeral** by design - rooms vanish on restart. No database or
   volume needed.

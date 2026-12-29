@@ -41,4 +41,6 @@ export interface GameEngine<State = unknown> {
   drawOps?(state: State): DrawOp[];
   /** Apply a drawing op; returns true if accepted (and should be relayed). */
   applyDrawOp?(state: State, playerId: string, op: DrawOp): boolean;
+  /** Take back the last gesture; returns true if accepted (and should be relayed). */
+  undoDraw?(state: State, playerId: string): boolean;
 }

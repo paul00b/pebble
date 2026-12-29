@@ -4,6 +4,15 @@ services:
     image: pebble:latest
     container_name: pebble
     restart: unless-stopped
+    # Tiny init as PID 1: forwards signals, reaps zombies.
+    init: true
+    stop_grace_period: 10s
+    # Keep the home server's disk safe from endless logs.
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "3"
     ports:
       # host:container - Cloudflare points at the host side (3001).
       - "3001:3001"

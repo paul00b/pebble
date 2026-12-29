@@ -1,38 +1,51 @@
 import { useState } from "react";
-import { motion } from "framer-motion";
+import { Icon } from "./Icon";
+import { useStore } from "@/lib/store";
+import { useT } from "@/lib/useT";
 
-/** Tap to copy the room code (or a full invite link). */
-export function RoomCodePill({ code }: { code: string }) {
+/** Share the invite: the phone's share sheet when there is one, else copy. */
+export function useInvite(code: string) {
+  const t = useT();
+  const pushNotice = useStore((s) => s.pushNotice);
   const [copied, setCopied] = useState(false);
+  const url = `${window.location.origin}/r/${code}`;
+  const touch = typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
 
-  const copy = async () => {
-    const link = `${window.location.origin}/r/${code}`;
-    try {
-      await navigator.clipboard.writeText(link);
-    } catch {
-      /* clipboard may be blocked; the code is still visible to type */
+  const invite = async () => {
+    if (touch && navigator.share) {
+      try {
+        await navigator.share({ title: "Pebble", text: t("lobby.inviteText"), url });
+        return;
+      } catch (e) {
+        if ((e as Error).name === "AbortError") return; // closed the share sheet
+      }
     }
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1600);
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      pushNotice("warn", t("lobby.copyFailed", { code })); // blocked: say the code out loud
+    }
   };
+  return { invite, copied };
+}
 
+export function RoomCodePill({ code }: { code: string }) {
+  const t = useT();
+  const { invite, copied } = useInvite(code);
   return (
-    <motion.button
-      onClick={copy}
-      whileTap={{ scale: 0.97 }}
-      className="glass-strong glass-edge group flex items-center gap-3 rounded-2xl px-4 py-3 text-left"
+    <button
+      type="button"
+      onClick={invite}
+      aria-label={`${t("lobby.invite")} (${code})`}
+      className="flex min-h-11 items-center gap-2.5 rounded-control bg-paper pl-3.5 pr-3 transition hover:ring-2 hover:ring-ink"
     >
-      <div>
-        <div className="text-[0.7rem] uppercase tracking-[0.2em] text-faint">
-          Room code
-        </div>
-        <div className="font-display text-2xl font-semibold tracking-[0.25em] text-cloud">
-          {code}
-        </div>
-      </div>
-      <span className="ml-1 rounded-xl bg-white/8 px-3 py-2 text-xs text-mist transition-colors group-hover:bg-white/15">
-        {copied ? "Copied link ✓" : "Copy invite"}
+      <span className="font-display text-xl leading-none tracking-[0.12em]">{code}</span>
+      <span className="flex items-center gap-1.5 border-l border-line pl-2.5 text-sm font-medium">
+        <Icon name={copied ? "check" : "share"} size={16} />
+        <span aria-live="polite">{copied ? t("lobby.copied") : t("lobby.invite")}</span>
       </span>
-    </motion.button>
+    </button>
   );
 }

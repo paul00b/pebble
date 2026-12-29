@@ -8,11 +8,11 @@ Pebble - a no-signup web app to play party minigames with friends over a shared 
 
 ## Games
 
-13 games ship today. Each is registered in `server/src/games/registry.ts` (`ENGINES`, keyed by `GameId` from `shared/src/types.ts`), with metadata (emoji, player range, duration, tagline) in the `GAMES` array of `shared/src/types.ts`. Per-game files follow a fixed naming convention: engine `server/src/games/<id>.ts`, view `client/src/games/<Name>.tsx`, engine test `scripts/<id>-test.ts`. In-game rule text for the lobby's "How to play" panel lives under `<prefix>.rule.*` i18n keys (EN+FR).
+13 games ship today. Each is registered in `server/src/games/registry.ts` (`ENGINES`, keyed by `GameId` from `shared/src/types.ts`), with metadata (emoji, player range) in the `GAMES` array of `shared/src/types.ts`; the display name and duration are i18n keys (`game.<id>.name`, `game.<id>.duration`). Per-game files follow a fixed naming convention: engine `server/src/games/<id>.ts`, view `client/src/games/<Name>.tsx`, strings `client/src/lib/i18n/<id>.ts`, rules `client/src/rules/<id>.ts`, engine test `scripts/<id>-test.ts`.
 
 | Game | `id` | Players | Length | Rules in one breath | Notes |
 |---|---|---|---|---|---|
-| 💣 Bomb Party | `bombparty` | 2–16 | 5–10 min | A bomb passes around; on your turn type any valid dictionary word containing the shown syllable before the fuse blows. Fail → lose a life; last alive wins. | ~275k EN / ~323k FR word `Set`s in `dictionary.ts`; server owns the fuse via `tick()`. Content language per room. |
+| 💣 Bomb Party | `bombparty` | 2–16 | 5–10 min | A bomb passes around; on your turn type any valid dictionary word containing the shown syllable before the fuse blows. Fail → lose a life; last alive wins. | ~307k EN / ~433k FR word `Set`s in `dictionary.ts`; server owns the fuse via `tick()`. Content language per room. |
 | ✏️ Petit Bac | `petitbac` | 2–12 | 8–15 min | A random letter + a list of categories; race to fill one answer per category starting with that letter, then answers are revealed and scored. | Categories localized by room content language; round deadline via `tick()`. |
 | 🐂 6 Qui Prend | `sixquiprend` | 2–10 | 10–20 min | Each turn everyone secretly picks a card; revealed low→high, each joins the row ending just below it; lay the 6th in a row and you take the row's bull-head 🐂 penalties. Fewest bull heads wins. | Hidden hands → `playerView`. |
 | 🕵️ Codenames | `codenames` | 4–8 | 15–25 min | Two teams; each spymaster sees the secret key and gives one-word + number clues so teammates guess their own agents without hitting the assassin. | Spymaster key is secret → `playerView`. |
@@ -45,10 +45,13 @@ Tests:
 npm run test:engine  # deterministic engine logic, NO server needed (tsx scripts)
 npm run test:lobby   # live socket e2e: create/join/chat/start - server must be running
 npm run test:games   # live socket e2e: full Bomb Party + Petit Bac + 6 Qui Prend rounds
+npm run test:lifecycle  # live socket e2e: refresh, disconnects, kick, spectators, host migration
+npm run test:visual  # real browsers at 6 screen sizes play each game; screenshots + layout report
 ```
 
 - **Run a single engine test suite directly:** `npx tsx scripts/skyjo-test.ts` (each game has its own `scripts/<game>-test.ts`).
-- `test:engine` is the fast inner loop - pure reducer logic, no network. `test:lobby`/`test:games` need `npm run dev` running first.
+- `test:engine` is the fast inner loop - pure reducer logic, no network. `test:lobby`/`test:games`/`test:lifecycle`/`test:visual` need `npm run dev` running first.
+- `node scripts/visual.mjs uno skyjo` tests only those games (`home` = landing + lobby). Env: `BASE`, `OUT`, `STEPS`, `LOCALE_UI`. Look at the screenshots, not only at the report.
 - There is **no lint step** and **no compiled build for the server** - it runs straight from TypeScript source via `tsx` in dev and prod.
 
 ## Architecture
@@ -73,10 +76,10 @@ A single shared `setInterval` (200ms tick in `index.ts`) drives **all** active g
 ### The GameEngine abstraction (how to add a game)
 Every game implements `GameEngine<State>` in `server/src/games/engine.ts`: `init`, `view`, `isOver`, `action`, `tick`, `onLeave`. The room is game-agnostic - it routes validated actions into the active engine and broadcasts `engine.view(state)`. Adding a game is mechanical:
 
-1. **Shared** (`shared/src/`): add the id to `GameId` (`types.ts`), add a `GAMES` metadata entry (min/max players, emoji, taglines), and add the game's `View` + `Action` types to `games.ts` (union them into `GameView`/`GameAction`).
+1. **Shared** (`shared/src/`): add the id to `GameId` (`types.ts`), add a `GAMES` metadata entry (min/max players, emoji), and add the game's `View` + `Action` types to `games.ts` (union them into `GameView`/`GameAction`).
 2. **Server**: write `server/src/games/<game>.ts` implementing `GameEngine`, then register it in `server/src/games/registry.ts` (`ENGINES` map, keyed by `GameId`).
 3. **Client**: write `client/src/games/<Game>.tsx` and wire it into the `room.game?.kind === "..."` dispatch in `client/src/games/GamePlay.tsx`.
-4. **i18n**: add string keys to `client/src/lib/i18n.ts` (EN + FR, see below).
+4. **i18n + rules**: add `client/src/lib/i18n/<id>.ts` (EN + FR), `game.<id>.name/.duration` in `i18n/core.ts`, a table colour in `client/src/lib/theme.ts`, and the rules sheet `client/src/rules/<id>.ts` registered in `rules/index.ts`. Rules must describe what the engine really does: change both together.
 5. **Test**: add `scripts/<game>-test.ts` and append it to the `test:engine` script in root `package.json`.
 
 ### Hidden-information games (per-player views)
@@ -87,15 +90,19 @@ Drawing strokes are high-frequency and must **not** ride the heavy room snapshot
 
 ### Player lifecycle
 - Identity is a client-persisted `sessionId` (in `localStorage`, see `client/src/lib/session.ts`). Rejoining with the same `sessionId` reclaims the seat - this is how refresh/reconnect works.
-- Disconnect holds the seat for a 30s grace window (`RECONNECT_GRACE_MS`) before removal; the client auto-rejoins `activeCode` on socket reconnect (`wireSocket` in `store.ts`).
+- `player.id` is public; the `sessionId` is a secret known only to its owner and the server. Never put it in a snapshot.
+- Disconnect holds the seat for a grace window before removal (90 s in the lobby, 180 s in a game, see `TIMING` in `rooms.ts`, all overridable by env); a turn that belongs to an absent or idle player is played for them so nobody waits forever. Someone who joins mid-game watches as a spectator until the next game. The client auto-rejoins `activeCode` on socket reconnect (`wireSocket` in `store.ts`).
 - Host migration is automatic: if the host leaves, the earliest-joined remaining player becomes host.
 
 ## Conventions
 
-- **Two languages, two axes.** The *UI* language (EN/FR) is a client-side `locale` toggle driving `client/src/lib/i18n.ts` (`translate`/`useT`). The *game-content* language (`Language = "fr" | "en"`) is a per-room setting controlling Bomb Party's dictionary and Petit Bac's categories - passed into `engine.init()`. Don't conflate them. Server-originated notices send i18n **keys** (`room:notice`), which the client localizes.
+- **Two languages, two axes.** The *UI* language (EN/FR) is a client-side `locale` toggle driving `client/src/lib/i18n/` (`core.ts` + one file per game, `translate`/`useT`). The *game-content* language (`Language = "fr" | "en"`) is a per-room setting controlling Bomb Party's dictionary and Petit Bac's categories - passed into `engine.init()`. Don't conflate them. Server-originated notices send i18n **keys** (`room:notice`), which the client localizes.
 - Engines must be **pure-ish reducers**: mutate the passed state, return `true` if anything changed (so `RoomManager` knows whether to re-broadcast). No I/O, no sockets inside an engine.
-- The Bomb Party dictionary (`server/src/games/dictionary.ts`) loads ~275k EN / ~323k FR words from `an-array-of-*-words` into accent-insensitive `Set`s.
-- Styling is Tailwind v4 (via `@tailwindcss/vite`, configured in CSS, no `tailwind.config.js`) plus a custom glass design language. Animations are Framer Motion; keep them GPU-only (`transform`/`opacity`) and respect `prefers-reduced-motion` per the design goals in `plan.md §4`.
+- The Bomb Party dictionary (`server/src/games/dictionary.ts`) loads ~307k EN / ~433k FR words from the compressed lists in `server/data/` into accent-insensitive `Set`s. The lists are built by `server/data/build.mjs`, sources and licences are in `server/data/README.md`. To accept one more word, add it to `extra-words.ts`.
+- **Design system "la table"** (`client/src/index.css`, `client/src/lib/theme.ts`). The screen is a table whose colour belongs to the game; solid white pieces (`.piece`) sit on it; all text is ink; the ONE main action is filled with ink. Organic `.pebble` shapes are reserved for people and tokens. No glass, gradient or glow. Tailwind v4 is configured in CSS (no `tailwind.config.js`).
+- **Game screens never scroll as a page.** `GameShell` fills the visible height (keyboard included, see `lib/viewport.ts`), and each view is built from `client/src/games/kit.tsx`: `StatusBar` (whose turn, what to do), `PlayerStrip`, the board, then the hand/actions at the bottom. The `short:` variant targets landscape phones and an open keyboard. Touch targets are at least 44px.
+- **Clocks**: compare deadlines with `serverNow()` / `useClock()` from `lib/useClock.ts`, never with `Date.now()`: phones are often off by several seconds.
+- Animations are Framer Motion; keep them GPU-only (`transform`/`opacity`) and respect `prefers-reduced-motion`.
 
 ## Config
 
@@ -105,7 +112,7 @@ Drawing strokes are high-frequency and must **not** ride the heavy room snapshot
 | `CLIENT_ORIGIN` | server | `*` | CORS origin (set to your domain in prod) |
 | `VITE_SERVER_URL` | client | `http://localhost:3001` | Socket server URL |
 
-Health check: `GET /health` returns `{ ok, rooms }`.
+Health check: `GET /health` returns `{ ok, rooms, players, playing }`. `playing` is the number of games in progress: check it before redeploying.
 
 ## Deployment
 

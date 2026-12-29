@@ -1,15 +1,15 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Button } from "@/components/primitives";
+import { IconButton, cx } from "@/components/primitives";
 import { socket } from "@/lib/socket";
 import { useT } from "@/lib/useT";
 import type { DrawOp } from "@shared";
 
 /* Canvas background - also what the eraser paints with. */
-const BG = "#f7faf9";
+const BG = "#ffffff";
 
 /* Palette + brush sizes (CSS px at the canvas's displayed width). */
 const COLORS = [
-  "#0b0f12", "#ffffff", "#fb7185", "#fb923c", "#facc15",
+  "#14203a", "#ffffff", "#fb7185", "#fb923c", "#facc15",
   "#4ade80", "#38bdf8", "#a78bfa", "#f472b6", "#a16207",
 ];
 const BRUSHES = [2, 5, 12, 28];
@@ -17,36 +17,15 @@ const BRUSHES = [2, 5, 12, 28];
 type Tool = "pencil" | "line" | "rect" | "ellipse" | "fill" | "eraser";
 const TOOLS: Tool[] = ["pencil", "line", "rect", "ellipse", "fill", "eraser"];
 
-const svg = {
-  fill: "none",
-  stroke: "currentColor",
-  strokeWidth: 2,
-  strokeLinecap: "round",
-  strokeLinejoin: "round",
-} as const;
-
-function ToolIcon({ id }: { id: Tool }): ReactNode {
-  const p = { viewBox: "0 0 24 24", className: "h-4 w-4", ...svg } as const;
-  switch (id) {
-    case "pencil":
-      return <svg {...p}><path d="M4 20l3.6-.9L19 7.7a2 2 0 0 0-2.8-2.8L4.9 16.4 4 20z" /></svg>;
-    case "line":
-      return <svg {...p}><line x1="5" y1="19" x2="19" y2="5" /></svg>;
-    case "rect":
-      return <svg {...p}><rect x="4" y="6" width="16" height="12" rx="1.5" /></svg>;
-    case "ellipse":
-      return <svg {...p}><circle cx="12" cy="12" r="8" /></svg>;
-    case "fill":
-      return <svg {...p}><path d="M12 3s6 6.6 6 10.5a6 6 0 0 1-12 0C6 9.6 12 3 12 3z" /></svg>;
-    case "eraser":
-      return (
-        <svg {...p}>
-          <rect x="3.5" y="10.5" width="13" height="8" rx="1.6" transform="rotate(-22 10 14.5)" />
-          <path d="M10 21h10" />
-        </svg>
-      );
-  }
-}
+/** Tool glyphs, same stroke as components/Icon.tsx. */
+const TOOL_PATH: Record<Tool, ReactNode> = {
+  pencil: <path d="M4 20l1-4.6L16.6 3.8a2 2 0 0 1 2.8 0l.8.8a2 2 0 0 1 0 2.8L8.6 19z" />,
+  line: <path d="M5 19L19 5" />,
+  rect: <rect x="4" y="6" width="16" height="12" rx="1.5" />,
+  ellipse: <circle cx="12" cy="12" r="8" />,
+  fill: <path d="M12 3s6 6.6 6 10.5a6 6 0 0 1-12 0C6 9.6 12 3 12 3z" />,
+  eraser: <path d="M9 19l-5-5a1.5 1.5 0 0 1 0-2l7.5-7.5a1.5 1.5 0 0 1 2 0L19 10a1.5 1.5 0 0 1 0 2l-7 7zM8 8l7.5 7.5M8 19h12" />,
+};
 
 const hexToRgb = (hex: string): [number, number, number] => {
   const h = hex.replace("#", "");
@@ -88,7 +67,8 @@ function floodFill(ctx: CanvasRenderingContext2D, W: number, H: number, px: numb
 }
 
 /**
- * Reusable real-time drawing surface. Ops are emitted as normalized (0–1)
+ * Shared real-time drawing surface: a sheet of paper and, for whoever draws, the
+ * pencil case under it. Ops are emitted as normalized (0–1)
  * drawing ops on a `<channel>:*` Socket.IO side-channel; every viewer replays
  * them. Tools: freehand pencil, straight line, rectangle, ellipse, flood fill
  * and an eraser (paints the background). Used by Gartic (`channel="draw"`).
@@ -176,7 +156,7 @@ export function DrawBoard({
     const c = canvasRef.current;
     if (!c) return;
     const rect = c.getBoundingClientRect();
-    const dpr = window.devicePixelRatio || 1;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
     const w = Math.round(rect.width * dpr);
     const h = Math.round(rect.height * dpr);
     if (c.width !== w || c.height !== h) {
@@ -309,71 +289,79 @@ export function DrawBoard({
   };
 
   return (
-    <div className={`flex flex-col gap-2 ${wrapClassName}`}>
+    <div className={cx("flex flex-col gap-2", wrapClassName)}>
       <canvas
         ref={canvasRef}
+        aria-label={t("board.title")}
         onPointerDown={onDown}
         onPointerMove={onMove}
         onPointerUp={onUp}
-        onPointerLeave={onUp}
-        className="aspect-[4/3] w-full rounded-2xl border border-white/15 bg-[#f7faf9] shadow-[0_20px_60px_-20px_rgba(0,0,0,0.6)]"
+        onPointerCancel={onUp}
+        className="aspect-[4/3] w-full rounded-control bg-white outline-2 -outline-offset-2 outline-line"
         style={{ touchAction: "none", cursor: canDraw ? "crosshair" : "default" }}
       />
       {canDraw && (
-        <div className="flex flex-wrap items-center justify-center gap-2 rounded-2xl glass px-3 py-2">
-          {/* tools */}
-          <div className="flex flex-wrap gap-1">
+        <div className="flex flex-col gap-1 sm:gap-1.5">
+          <div className="flex items-center justify-between gap-1">
             {TOOLS.map((id) => (
               <button
                 key={id}
+                type="button"
                 onClick={() => setTool(id)}
-                title={t(`ga.tool.${id}`)}
-                aria-label={t(`ga.tool.${id}`)}
+                title={t(`board.tool.${id}`)}
+                aria-label={t(`board.tool.${id}`)}
                 aria-pressed={tool === id}
-                className={`grid h-7 w-7 place-items-center rounded-lg transition ${
-                  tool === id ? "bg-accent text-ink-900" : "bg-white/5 text-cloud hover:bg-white/10"
-                }`}
+                className={cx(
+                  "grid h-11 min-w-0 max-w-16 flex-1 place-items-center rounded-control transition",
+                  tool === id ? "bg-ink text-paper" : "bg-ink/8 text-ink hover:bg-ink/15"
+                )}
               >
-                <ToolIcon id={id} />
+                <svg width={20} height={20} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                  {TOOL_PATH[id]}
+                </svg>
               </button>
             ))}
+            <IconButton icon="trash" label={t("board.clear")} onClick={clear} />
           </div>
-          <span className="mx-1 hidden h-5 w-px bg-white/10 sm:block" />
-          {/* colours */}
-          <div className="flex flex-wrap gap-1.5">
-            {COLORS.map((c) => (
-              <button
-                key={c}
-                onClick={() => setColor(c)}
-                aria-label={c}
-                className={`h-6 w-6 rounded-full transition-transform ${
-                  color === c ? "scale-110 ring-2 ring-accent" : "ring-1 ring-white/20"
-                }`}
-                style={{ background: c }}
-              />
-            ))}
+          <div className="flex items-center gap-2">
+            <div className="grid min-w-0 flex-1 grid-cols-5 sm:grid-cols-10">
+              {COLORS.map((c, i) => (
+                <button
+                  key={c}
+                  type="button"
+                  onClick={() => {
+                    setColor(c);
+                    if (tool === "eraser") setTool("pencil");
+                  }}
+                  aria-label={t(`board.color.${i}`)}
+                  aria-pressed={color === c}
+                  className="grid h-10 place-items-center"
+                >
+                  <span
+                    className={cx(
+                      "pebble-b block h-7 w-8 transition",
+                      color === c && tool !== "eraser" ? "outline-3 outline-offset-2 outline-ink" : "outline-1 outline-line"
+                    )}
+                    style={{ background: c }}
+                  />
+                </button>
+              ))}
+            </div>
+            <div className="grid shrink-0 grid-cols-2 sm:grid-cols-4">
+              {BRUSHES.map((b, i) => (
+                <button
+                  key={b}
+                  type="button"
+                  onClick={() => setBrush(b)}
+                  aria-label={t(`board.size.${i}`)}
+                  aria-pressed={brush === b}
+                  className={cx("grid h-10 w-10 place-items-center rounded-control transition", brush === b ? "bg-ink text-paper" : "text-ink hover:bg-ink/8")}
+                >
+                  <span className="rounded-full bg-current" style={{ width: 4 + i * 5, height: 4 + i * 5 }} />
+                </button>
+              ))}
+            </div>
           </div>
-          <span className="mx-1 hidden h-5 w-px bg-white/10 sm:block" />
-          {/* brush sizes */}
-          <div className="flex items-center gap-1.5">
-            {BRUSHES.map((b) => (
-              <button
-                key={b}
-                onClick={() => setBrush(b)}
-                className={`grid h-7 w-7 place-items-center rounded-full transition ${
-                  brush === b ? "bg-white/15 ring-2 ring-accent" : "bg-white/5"
-                }`}
-              >
-                <span
-                  className="rounded-full bg-cloud"
-                  style={{ width: Math.min(18, b), height: Math.min(18, b) }}
-                />
-              </button>
-            ))}
-          </div>
-          <Button variant="ghost" onClick={clear} className="ml-auto px-3 py-1.5 text-xs">
-            {t("ga.clear")}
-          </Button>
         </div>
       )}
     </div>

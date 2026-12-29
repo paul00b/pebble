@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Avatar, Button, GlassCard } from "@/components/primitives";
-import { Celebration } from "@/components/Celebration";
+import { Button, TextField, cx } from "@/components/primitives";
+import { PlayerStrip, Results, StatusBar, useSize, type Rank } from "./kit";
 import { useStore } from "@/lib/store";
 import { useT } from "@/lib/useT";
 import { remaining, useClock } from "@/lib/useClock";
@@ -9,414 +9,295 @@ import { playSound } from "@/lib/sound";
 import { BOMB_BONUS_ALPHABET } from "@shared";
 import type { BombPartyView, Player, RoomState } from "@shared";
 
+/** How long "you could say…" stays up after an explosion. */
+const AFTERMATH_MS = 4500;
+
 export function BombParty({ room }: { room: RoomState }) {
   const t = useT();
   const game = room.game as BombPartyView;
   const youId = useStore((s) => s.youId);
-  const gameAction = useStore((s) => s.gameAction);
-
   const players = useMemo(
     () => Object.fromEntries(room.players.map((p) => [p.id, p])) as Record<string, Player>,
     [room.players]
   );
+  useEventSounds(game);
 
-  const clock = useClock();
-  const { seconds, fraction } = remaining(clock, game.fuseStart, game.deadline);
-  const isMyTurn = game.current === youId && !game.over;
+  if (game.over) return <BombResults room={room} game={game} players={players} />;
 
-  const [input, setInput] = useState("");
-  const lastEmit = useRef(0);
-  const inputRef = useRef<HTMLInputElement>(null);
-
-  // Clear + focus the field as the turn changes.
-  useEffect(() => {
-    if (isMyTurn) inputRef.current?.focus();
-    else setInput("");
-  }, [game.current, isMyTurn]);
-
-  // Rejection feedback (only for my own attempts) + room-wide sound cues.
-  const [reject, setReject] = useState<{ text: string; key: number } | null>(null);
-  // Seed from the current event so a mid-game joiner doesn't replay a stale one.
-  const seenEvent = useRef(game.lastEvent?.at ?? 0);
-  useEffect(() => {
-    const e = game.lastEvent;
-    if (!e || e.at === seenEvent.current) return;
-    seenEvent.current = e.at;
-
-    // Everyone in the room hears what just happened.
-    if (e.type === "valid") playSound("right");
-    else if (e.type === "explode") playSound("explode");
-    else if (e.type === "used") playSound("used");
-    else if (e.type === "invalid") playSound("wrong");
-
-    if (e.playerId === youId && (e.type === "invalid" || e.type === "used")) {
-      setReject({
-        text:
-          e.type === "used"
-            ? t("bomb.used")
-            : t("bomb.notWord", { prompt: game.prompt }),
-        key: e.at,
-      });
-    }
-  }, [game.lastEvent, youId, game.prompt]);
-
-  // After a rejected word the shake wrapper remounts the input - pull focus back
-  // (and select the text) so the player can immediately retype.
-  useEffect(() => {
-    if (reject && isMyTurn) {
-      inputRef.current?.focus();
-      inputRef.current?.select();
-    }
-  }, [reject?.key, isMyTurn]);
-
-  const onChange = (v: string) => {
-    setInput(v);
-    const now = Date.now();
-    if (now - lastEmit.current > 70) {
-      lastEmit.current = now;
-      gameAction({ type: "type", value: v });
-    }
-  };
-
-  const submit = () => {
-    const word = input.trim();
-    if (!word) return;
-    gameAction({ type: "submit", word });
-  };
-
-  // Ring + bomb visuals escalate as the fuse burns down.
-  const danger = 1 - fraction; // 0 (safe) → 1 (about to blow)
-  const ringColor = fraction > 0.5 ? "#6ee7d6" : fraction > 0.22 ? "#fbbf72" : "#fb7185";
-  const R = 120;
-  const C = 2 * Math.PI * R;
-
-  if (game.over) return <BombResults game={game} players={players} youId={youId} t={t} />;
+  const mine = game.current === youId;
+  const alive = !!youId && game.order.includes(youId);
+  const seats = [...game.order, ...game.eliminated].filter((id) => players[id]);
 
   return (
-    <div className="flex flex-1 flex-col items-center gap-6 pb-6">
-      {/* Players + lives */}
-      <div className="flex flex-wrap items-center justify-center gap-3">
-        {game.order
-          .map((id) => players[id])
-          .filter(Boolean)
-          .map((p) => {
-            const isCurrent = p.id === game.current;
-            const lives = game.lives[p.id] ?? 0;
-            const recent = game.recent[p.id];
-            const last = game.lastEvent;
-            const bonus =
-              !!recent && last?.type === "valid" && last.playerId === p.id && !!last.bonus && last.at === recent.at;
-            return (
-              <motion.div
-                key={p.id}
-                animate={{ scale: isCurrent ? 1.06 : 1 }}
-                className={`relative flex items-center gap-2 rounded-2xl px-3 py-2 ${
-                  isCurrent ? "glass-strong" : "glass"
-                }`}
-                style={
-                  isCurrent
-                    ? { boxShadow: `0 0 0 2px ${p.color}, 0 10px 30px -8px ${p.color}77` }
-                    : undefined
-                }
-              >
-                <RecentChip entry={recent} bonus={bonus} clock={clock} />
-                <Avatar emoji={p.avatar} color={p.color} size={34} />
-                <div>
-                  <div className="text-sm font-medium text-cloud">{p.name}</div>
-                  <div className="text-xs leading-none">
-                    {Array.from({ length: game.maxLives }).map((_, i) => (
-                      <span key={i} style={{ opacity: i < lives ? 1 : 0.25 }}>
-                        ❤️
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              </motion.div>
-            );
-          })}
-      </div>
-
-      {/* Bomb, last word, and input stay grouped together so the gap below the
-          bomb never balloons on tall screens. */}
-      <div className="flex flex-1 flex-col items-center justify-center gap-4">
-      {/* Bomb + ring + prompt */}
-      <div className="relative grid place-items-center">
-        <svg width="280" height="280" className="-rotate-90">
-          <circle cx="140" cy="140" r={R} stroke="rgba(255,255,255,0.08)" strokeWidth="10" fill="none" />
-          <circle
-            cx="140"
-            cy="140"
-            r={R}
-            stroke={ringColor}
-            strokeWidth="10"
-            fill="none"
-            strokeLinecap="round"
-            strokeDasharray={C}
-            strokeDashoffset={C * (1 - fraction)}
-            style={{ filter: `drop-shadow(0 0 8px ${ringColor})`, transition: "stroke 0.4s" }}
-          />
-        </svg>
-        <div className="absolute inset-0 grid place-items-center">
-          <motion.div
-            animate={{ rotate: [-(2 + danger * 14), 2 + danger * 14, -(2 + danger * 14)] }}
-            transition={{ repeat: Infinity, duration: 0.45 - danger * 0.32 }}
-            className="text-6xl"
-            style={{ filter: `drop-shadow(0 0 ${danger * 20}px #fb7185)` }}
-          >
-            💣
-          </motion.div>
-          <div className="mt-2 font-display text-5xl font-bold tracking-[0.15em] text-cloud">
-            {game.prompt}
-          </div>
-          <div
-            className="mt-1 font-display text-lg tabular-nums"
-            style={{ color: ringColor }}
-          >
-            {seconds.toFixed(1)}s
-          </div>
-        </div>
-      </div>
-
-      {/* Last accepted word - centered so the whole room sees the catch. */}
-      <LastWord game={game} players={players} clock={clock} />
-
-      {/* Input / spectator */}
-      <div className="w-full max-w-md">
-        {isMyTurn ? (
-          <motion.div
-            key={reject?.key ?? "ok"}
-            animate={reject ? { x: [0, -10, 10, -6, 6, 0] } : {}}
-            transition={{ duration: 0.4 }}
-          >
-            <input
-              ref={inputRef}
-              value={input}
-              onChange={(e) => onChange(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && submit()}
-              placeholder={t("bomb.placeholder", { prompt: game.prompt })}
-              autoComplete="off"
-              autoCorrect="off"
-              spellCheck={false}
-              className="w-full rounded-2xl border-2 border-accent/50 bg-white/10 px-5 py-4 text-center font-display text-2xl text-cloud outline-none placeholder:text-faint focus:border-accent focus:ring-4 focus:ring-accent/20"
-            />
-            <div className="mt-2 h-5 text-center text-sm">
-              {reject ? (
-                <span className="text-rose-300">{reject.text}</span>
-              ) : (
-                <span className="text-faint">{t("bomb.enterToSend")}</span>
-              )}
-            </div>
-          </motion.div>
-        ) : (
-          <div className="text-center">
-            <div className="text-sm text-faint">
-              {t("bomb.typing", { name: players[game.current]?.name ?? "…" })}
-            </div>
-            <div className="mt-1 min-h-[2.5rem] font-display text-2xl text-cloud">
-              {game.typed || <span className="text-faint">…</span>}
-              <motion.span
-                animate={{ opacity: [1, 0.2, 1] }}
-                transition={{ repeat: Infinity, duration: 0.9 }}
-              >
-                |
-              </motion.span>
-            </div>
-          </div>
-        )}
-        {youId && game.order.includes(youId) && (
-          <div className="mt-3">
-            <AlphabetStrip used={game.alphabet[youId] ?? ""} hint={t("bomb.alphabetHint")} />
-          </div>
-        )}
-      </div>
-      </div>
+    <div className="flex flex-1 flex-col">
+      <StatusBar mine={mine}>
+        {mine
+          ? t("bomb.yourTurn", { prompt: game.prompt })
+          : t("bomb.theirTurn", { name: players[game.current]?.name ?? "…", prompt: game.prompt })}
+      </StatusBar>
+      <PlayerStrip
+        className="short:hidden"
+        seats={seats.map((id) => ({
+          player: players[id],
+          active: id === game.current,
+          out: !game.order.includes(id),
+          value: <Lives n={game.lives[id] ?? 0} label={t("bomb.lives", { n: game.lives[id] ?? 0 })} />,
+        }))}
+      />
+      <Bomb game={game} mine={mine} />
+      <Caption game={game} players={players} mine={mine} />
+      {alive ? <WordField game={game} mine={mine} /> : <p className="py-3 text-center font-medium">{t("bomb.watching")}</p>}
+      {alive && <Letters have={game.alphabet[youId!] ?? ""} />}
     </div>
   );
 }
 
-/** Split a word into [before, matched-syllable, after], accent-insensitively, so
- *  the matched syllable can be highlighted in the player's actual spelling. */
-function splitSyllable(word: string, syllable: string): [string, string, string] | null {
-  const strip = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
-  const map: number[] = []; // normalized-char-index → original-char-index
-  let norm = "";
-  for (let i = 0; i < word.length; i++) {
-    const n = strip(word[i]);
-    for (let k = 0; k < n.length; k++) map.push(i);
-    norm += n;
-  }
-  const target = strip(syllable);
-  const at = norm.indexOf(target);
-  if (at < 0) return null;
-  const start = map[at];
-  const end = map[at + target.length - 1] + 1;
-  return [word.slice(0, start), word.slice(start, end), word.slice(end)];
-}
-
-function SyllableWord({ word, syllable }: { word: string; syllable: string }) {
-  const seg = splitSyllable(word, syllable);
-  if (!seg) return <span>{word}</span>;
-  const [before, match, after] = seg;
+function Lives({ n, label }: { n: number; label: string }) {
   return (
-    <span>
-      {before}
-      <span className="rounded bg-accent/30 px-0.5 text-accent">{match}</span>
-      {after}
+    <span aria-label={label} className="text-xs leading-none">
+      {n > 4 ? `❤️ ${n}` : "❤️".repeat(n) || "💀"}
     </span>
   );
 }
 
-/** Centered, prominent badge of the most recently accepted word - sits between
- *  the bomb and the input so spectators see exactly what the last player typed. */
-function LastWord({
-  game,
-  players,
-  clock,
-}: {
-  game: BombPartyView;
-  players: Record<string, Player>;
-  clock: number;
-}) {
-  const e = game.lastEvent;
-  const show = !!e && e.type === "valid" && !!e.word && clock - e.at < 3200;
-  const author = e ? players[e.playerId] : undefined;
+/* ── The bomb ────────────────────────────────────────────────────────────── */
+/** An ink pebble holding the syllable. The fuse is the ring around it, and it
+ *  shakes harder as the fuse burns: no digits, you feel it instead. */
+function Bomb({ game, mine }: { game: BombPartyView; mine: boolean }) {
+  const { ref, width, height } = useSize<HTMLDivElement>();
+  const { fraction } = remaining(useClock(80), game.fuseStart, game.deadline);
+  const size = Math.max(96, Math.min(width * 0.8, height - 12, 420));
+  const danger = fraction < 0.5 ? (0.5 - fraction) * 2 : 0;
+  const boom = game.lastEvent?.type === "explode" ? game.lastEvent.at : 0;
+  const R = 46;
+  const C = 2 * Math.PI * R;
+
   return (
-    <div className="flex h-9 items-center justify-center">
-      <AnimatePresence mode="popLayout">
-        {show && e && (
-          <motion.div
-            key={e.at}
-            initial={{ opacity: 0, y: 8, scale: 0.9 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -8, scale: 0.9 }}
-            transition={{ type: "spring", stiffness: 320, damping: 22 }}
-            className="flex items-center gap-2 rounded-full glass-strong px-4 py-1.5 font-display text-lg text-cloud shadow-lg"
-          >
-            {author && <Avatar emoji={author.avatar} color={author.color} size={22} />}
-            <SyllableWord word={e.word!} syllable={e.syllable ?? ""} />
-            {e.bonus && <span>❤️</span>}
-          </motion.div>
-        )}
-      </AnimatePresence>
+    <div ref={ref} className="relative grid min-h-24 flex-1 place-items-center">
+      <div className="absolute grid place-items-center" style={{ width: size, height: size }}>
+        <motion.div
+          className="absolute inset-0"
+          animate={danger > 0 ? { rotate: [0, -2.5 * danger, 2.5 * danger, 0], scale: 1 + danger * 0.05 } : { rotate: 0, scale: 1 }}
+          transition={danger > 0 ? { rotate: { duration: 0.28, repeat: Infinity }, scale: { duration: 0.2 } } : { duration: 0.2 }}
+        >
+          <svg viewBox="0 0 100 100" className="absolute inset-0 -rotate-90" aria-hidden>
+            <circle cx="50" cy="50" r={R} fill="none" stroke="var(--color-ink)" strokeOpacity="0.16" strokeWidth="5" />
+            <circle
+              cx="50"
+              cy="50"
+              r={R}
+              fill="none"
+              stroke={fraction < 0.3 ? "var(--color-bad)" : "#ffffff"}
+              strokeWidth="5"
+              strokeLinecap="round"
+              strokeDasharray={C}
+              strokeDashoffset={C * (1 - fraction)}
+            />
+          </svg>
+          <div className="pebble absolute inset-[11%] grid place-items-center bg-ink text-paper">
+            <AnimatePresence mode="popLayout" initial={false}>
+              <motion.span
+                key={game.prompt}
+                initial={{ scale: 0.5, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                exit={{ scale: 1.3, opacity: 0 }}
+                transition={{ type: "spring", stiffness: 420, damping: 24 }}
+                className="font-display leading-none"
+                style={{ fontSize: size * (game.prompt.length > 2 ? 0.25 : 0.32) }}
+              >
+                {game.prompt}
+              </motion.span>
+            </AnimatePresence>
+          </div>
+        </motion.div>
+        <AnimatePresence>
+          {boom > 0 && (
+            <motion.span
+              key={boom}
+              aria-hidden
+              className="pointer-events-none absolute leading-none"
+              style={{ fontSize: size * 0.95 }}
+              initial={{ scale: 0.3, opacity: 1 }}
+              animate={{ scale: 1.5, opacity: 0 }}
+              transition={{ duration: 0.75, ease: "easeOut" }}
+            >
+              💥
+            </motion.span>
+          )}
+        </AnimatePresence>
+      </div>
+      {mine && <span className="sr-only" role="alert">{game.prompt}</span>}
     </div>
   );
 }
 
-/** Floats a player's most recent accepted word above their card for a moment. */
-function RecentChip({
-  entry,
-  bonus,
-  clock,
-}: {
-  entry?: { word: string; syllable: string; at: number };
-  bonus: boolean;
-  clock: number;
-}) {
-  const show = !!entry && clock - entry.at < 2600;
+/* ── What's being typed / what just happened ─────────────────────────────── */
+function Caption({ game, players, mine }: { game: BombPartyView; players: Record<string, Player>; mine: boolean }) {
+  const t = useT();
+  const youId = useStore((s) => s.youId);
+  const now = useClock(250);
+  const e = game.lastEvent;
+  const missed = game.missed && now - game.missed.at < AFTERMATH_MS ? game.missed : null;
+  const why = mine && e && e.playerId === youId && (e.type === "invalid" || e.type === "used") ? e : null;
+
+  let body: React.ReactNode = null;
+  if (why) {
+    body = (
+      <p key={why.at} role="alert" className="animate-nudge rounded-control bg-bad px-4 py-1.5 font-semibold leading-tight text-white">
+        {t(`bomb.why.${why.reason ?? (why.type === "used" ? "used" : "unknown")}`, { word: why.word ?? "", prompt: game.prompt })}
+      </p>
+    );
+  } else if (!mine && game.typed) {
+    body = <p className="max-w-full truncate font-display text-3xl leading-tight"><Marked word={game.typed} part={game.prompt} /></p>;
+  } else if (missed) {
+    body = (
+      <p className="text-balance text-center leading-tight">
+        <span className="font-semibold">
+          {missed.playerId === youId
+            ? t("bomb.youExploded", { prompt: missed.syllable })
+            : t("bomb.exploded", { name: players[missed.playerId]?.name ?? "…", prompt: missed.syllable })}
+        </span>
+        {missed.examples.length > 0 && <span className="block">{t("bomb.couldSay", { words: missed.examples.join(", ") })}</span>}
+      </p>
+    );
+  } else if (e?.type === "valid" && e.word) {
+    const p = players[e.playerId];
+    body = (
+      <motion.p key={e.at} initial={{ y: 10, opacity: 0 }} animate={{ y: 0, opacity: 1 }} className="max-w-full truncate text-lg leading-tight">
+        <span aria-hidden>{p?.avatar} </span>
+        {e.bonus ? <span className="font-semibold">{t("bomb.bonusLife")}</span> : <Marked word={e.word} range={e.match} />}
+      </motion.p>
+    );
+  }
+  return <div className="flex min-h-14 shrink-0 items-center justify-center py-1 short:min-h-9">{body}</div>;
+}
+
+/** The word with its syllable underlined thick. */
+function Marked({ word, range, part }: { word: string; range?: [number, number]; part?: string }) {
+  let r = range;
+  if (!r && part) {
+    const i = word.toLowerCase().indexOf(part.toLowerCase());
+    if (i >= 0) r = [i, i + part.length];
+  }
+  if (!r) return <>{word}</>;
   return (
-    <AnimatePresence>
-      {show && entry && (
-        <motion.div
-          key={entry.at}
-          initial={{ opacity: 0, y: 6, scale: 0.9 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={{ opacity: 0, y: -6 }}
-          transition={{ type: "spring", stiffness: 360, damping: 24 }}
-          className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-1.5 -translate-x-1/2 whitespace-nowrap rounded-lg glass-strong px-2.5 py-1 text-sm font-medium shadow-lg"
-        >
-          <SyllableWord word={entry.word} syllable={entry.syllable} />
-          {bonus && <span className="ml-1">❤️</span>}
-        </motion.div>
-      )}
-    </AnimatePresence>
+    <>
+      {word.slice(0, r[0])}
+      <span className="font-bold underline decoration-4 underline-offset-4">{word.slice(r[0], r[1])}</span>
+      {word.slice(r[1])}
+    </>
   );
 }
 
-/** The local player's bonus-alphabet progress. Letters still to use glow green
- *  (your remaining targets); letters already banked fade grey - so it reads at a
- *  glance which ones you still need. */
-function AlphabetStrip({ used, hint }: { used: string; hint: string }) {
-  const set = new Set(used);
+/* ── The field ───────────────────────────────────────────────────────────── */
+/** Stays mounted and focused between turns: phones only open the keyboard on a
+ *  tap, so closing it after each word would cost seconds of fuse every turn. */
+function WordField({ game, mine }: { game: BombPartyView; mine: boolean }) {
+  const t = useT();
+  const gameAction = useStore((s) => s.gameAction);
+  const youId = useStore((s) => s.youId);
+  const [input, setInput] = useState("");
+  const ref = useRef<HTMLInputElement>(null);
+  const lastEmit = useRef(0);
+
+  useEffect(() => {
+    setInput("");
+    if (mine) ref.current?.focus({ preventScroll: true });
+  }, [mine, game.current]);
+
+  // After a refusal, select the word so the next keystroke replaces it.
+  const e = game.lastEvent;
+  const refusedAt = mine && e?.playerId === youId && (e.type === "invalid" || e.type === "used") ? e.at : 0;
+  useEffect(() => {
+    if (refusedAt) ref.current?.select();
+  }, [refusedAt]);
+
   return (
-    <div className="flex flex-col items-center gap-1.5">
-      <div className="flex flex-wrap justify-center gap-1">
+    <form
+      className="mx-auto flex w-full max-w-xl shrink-0 gap-2"
+      onSubmit={(ev) => {
+        ev.preventDefault();
+        ref.current?.focus({ preventScroll: true });
+        if (mine && input.trim()) gameAction({ type: "submit", word: input.trim() });
+      }}
+    >
+      <TextField
+        ref={ref}
+        value={input}
+        onChange={(ev) => {
+          const v = ev.target.value;
+          setInput(v);
+          const now = Date.now();
+          if (mine && now - lastEmit.current > 90) {
+            lastEmit.current = now;
+            gameAction({ type: "type", value: v });
+          }
+        }}
+        placeholder={mine ? t("bomb.placeholder") : t("bomb.wait")}
+        aria-label={t("bomb.placeholder")}
+        maxLength={60}
+        autoComplete="off"
+        autoCorrect="off"
+        autoCapitalize="none"
+        spellCheck={false}
+        enterKeyHint="send"
+        className={cx("min-h-14 border-[3px] text-xl font-semibold short:min-h-11", mine ? "border-ink" : "border-transparent bg-paper/60")}
+      />
+      <Button type="submit" disabled={!mine || !input.trim()} className="min-h-14 px-5 short:min-h-11">{t("common.send")}</Button>
+    </form>
+  );
+}
+
+function Letters({ have }: { have: string }) {
+  const t = useT();
+  const n = BOMB_BONUS_ALPHABET.filter((c) => have.includes(c)).length;
+  return (
+    <div className="mx-auto mt-3 w-full max-w-xl shrink-0 short:hidden">
+      <div className="flex gap-0.5 sm:gap-1" aria-hidden>
         {BOMB_BONUS_ALPHABET.map((c) => (
           <span
             key={c}
-            className={`grid h-7 w-7 place-items-center rounded-md text-sm font-bold uppercase transition-colors ${
-              set.has(c)
-                ? "bg-white/5 text-faint"
-                : "bg-emerald-400/20 text-emerald-300"
-            }`}
+            className={cx("grid h-7 flex-1 place-items-center rounded-md text-xs font-bold uppercase transition-colors sm:text-sm", have.includes(c) ? "bg-ink text-paper" : "bg-paper/45")}
           >
             {c}
           </span>
         ))}
       </div>
-      <span className="text-[0.65rem] text-faint">{hint}</span>
+      <p className="mt-1.5 text-center text-sm">{t("bomb.letters", { n, total: BOMB_BONUS_ALPHABET.length })}</p>
     </div>
   );
 }
 
-function BombResults({
-  game,
-  players,
-  youId,
-  t,
-}: {
-  game: BombPartyView;
-  players: Record<string, Player>;
-  youId: string | null;
-  t: (key: string, params?: Record<string, string | number>) => string;
-}) {
-  const room = useStore((s) => s.room);
-  const toLobby = useStore((s) => s.toLobby);
-  const retry = useStore((s) => s.retry);
-  const isHost = room?.hostId === youId;
-  const winner = game.winnerId ? players[game.winnerId] : null;
+/* ── Sounds, results ─────────────────────────────────────────────────────── */
+function useEventSounds(game: BombPartyView) {
+  // Seeded with the current event so a mid-game joiner doesn't replay it.
+  const seen = useRef(game.lastEvent?.at ?? 0);
+  useEffect(() => {
+    const e = game.lastEvent;
+    if (!e || e.at === seen.current) return;
+    seen.current = e.at;
+    playSound(e.type === "valid" ? "right" : e.type === "explode" ? "explode" : e.type === "used" ? "used" : "wrong");
+  }, [game.lastEvent]);
+}
 
+function BombResults({ room, game, players }: { room: RoomState; game: BombPartyView; players: Record<string, Player> }) {
+  const t = useT();
+  const youId = useStore((s) => s.youId);
+  const winner = game.winnerId ? players[game.winnerId] : null;
+  const order = [...game.order, ...[...game.eliminated].reverse()].filter((id, i, a) => players[id] && a.indexOf(id) === i);
+  const ranks: Rank[] = order.map((id, i) => {
+    const s = game.stats?.[id];
+    return {
+      player: players[id],
+      rank: i + 1,
+      detail: s ? (s.longest ? t("bomb.stat", { n: s.words, word: s.longest }) : t("bomb.statNone")) : undefined,
+    };
+  });
   return (
-    <div className="grid flex-1 place-items-center">
-      <Celebration />
-      <GlassCard
-        strong
-        className="max-w-sm p-8 text-center"
-        initial={{ opacity: 0, scale: 0.92, y: 20 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        transition={{ type: "spring", stiffness: 200, damping: 20 }}
-      >
-        <div className="text-6xl">🏆</div>
-        <div className="mt-3 text-sm uppercase tracking-[0.25em] text-faint">
-          {t("bomb.winner")}
-        </div>
-        {winner ? (
-          <>
-            <div className="mt-2 flex items-center justify-center gap-3">
-              <Avatar emoji={winner.avatar} color={winner.color} size={48} ring />
-              <span className="font-display text-3xl font-semibold text-cloud">
-                {winner.name}
-              </span>
-            </div>
-            {game.winnerId === youId && (
-              <div className="mt-2 text-accent">{t("bomb.youWin")}</div>
-            )}
-          </>
-        ) : (
-          <div className="mt-2 font-display text-2xl text-cloud">{t("bomb.gameOver")}</div>
-        )}
-        {isHost ? (
-          <div className="mt-6 flex flex-col gap-2">
-            <Button full onClick={toLobby}>
-              {t("common.backToLobby")}
-            </Button>
-            <Button full variant="ghost" onClick={retry}>
-              {t("common.retry")}
-            </Button>
-          </div>
-        ) : (
-          <div className="mt-6 text-sm text-mist">{t("common.waitingHost")}</div>
-        )}
-      </GlassCard>
-    </div>
+    <Results
+      room={room}
+      title={!winner ? t("bomb.gameOver") : winner.id === youId ? t("bomb.youWin") : t("bomb.win", { name: winner.name })}
+      ranks={ranks}
+    />
   );
 }

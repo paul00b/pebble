@@ -238,4 +238,46 @@ function rig(s: any, opts: { hands: Record<string, string[]>; deck?: string[]; c
   ok(s.phase === "over" && s.winnerId === "a", "ll: the last player in the room wins");
 }
 
+// N. The set-aside card survives a Prince whose redraw has the same name.
+{
+  const s = fresh("a", "b", "c");
+  rig(s, { hands: { a: ["prince", "spy"], b: ["king"], c: ["spy"] }, current: "a", deck: ["priest", "guard"] });
+  s.removed = "guard";
+  loveletter.action(s, "a", { type: "play", card: "prince", target: "c" }, P);
+  ok(s.removed === "guard", "ll: redrawing a Guard doesn't consume a set-aside Guard");
+}
+
+// O. Playing one card doesn't make others forget the one that stayed.
+{
+  const s = fresh("a", "b", "c");
+  rig(s, { hands: { a: ["spy", "king"], b: ["guard"], c: ["guard"] }, current: "a", deck: ["guard", "guard", "guard"] });
+  s.knowledge.b.a = "king"; s.knowledge.c.a = "spy";
+  loveletter.action(s, "a", { type: "play", card: "spy" }, P);
+  ok(s.knowledge.b.a === "king" && s.knowledge.c.a === undefined, "ll: intel follows the card that was seen");
+}
+
+// P. Two players past the target at once: the round winner takes the match.
+{
+  const s = fresh("a", "b", "c"); // race to 5
+  s.players.a.tokens = 4; s.players.b.tokens = 4;
+  rig(s, { hands: { a: ["spy", "guard"], b: ["king"], c: ["priest"] }, current: "a", deck: [] });
+  loveletter.action(s, "a", { type: "play", card: "spy" }, P);
+  ok(s.players.a.tokens === 5 && s.players.b.tokens === 5 && s.winnerId === "b",
+    "ll: a Spy bonus never beats the round winner on a tie");
+}
+
+// Q. Absent player, absent host.
+{
+  const s = fresh("a", "b", "c");
+  rig(s, { hands: { a: ["princess", "spy"], b: ["guard"], c: ["guard"] }, current: "a", deck: ["guard", "guard"] });
+  loveletter.tick(s, (loveletter.view(s) as any).turnDeadline);
+  ok(s.players.a.alive && s.players.a.discards[0] === "spy" && s.order[s.turnIdx] === "b",
+    "ll: the server plays an absent player's safest card");
+  rig(s, { hands: { b: ["spy", "guard"], c: ["priest"] }, current: "b", deck: [] });
+  loveletter.action(s, "b", { type: "play", card: "spy" }, P);
+  ok(s.phase === "roundEnd", "ll: round over");
+  loveletter.tick(s, (loveletter.view(s) as any).turnDeadline);
+  ok(s.phase === "turn" && s.round === 2, "ll: the next round starts without the host");
+}
+
 console.log(`\nLove Letter: all ${pass} checks passed.`);
