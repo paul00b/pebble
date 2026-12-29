@@ -311,7 +311,7 @@ function endTurn(state: SixState, now: number) {
   state.deadline = now + NEXT_ROUND_MS + state.lastTurn.length * REPLAY_MS;
 }
 
-function publicView(state: SixState, viewer: string | null): SixQuiPrendView & { match: MatchInfo } {
+function publicView(state: SixState, viewer: string | null): SixQuiPrendView {
   const players: SixPlayerPublic[] = state.order.map((id) => ({
     id,
     bulls: state.bulls[id] ?? 0,

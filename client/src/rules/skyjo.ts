@@ -7,7 +7,7 @@ const rules: LocalizedRules = {
       {
         icon: "🃏",
         title: "Retourne deux cartes",
-        text: "Tu as 12 cartes cachées, en 3 lignes de 4. Retournes-en deux au choix. Le plus gros total des deux commence.",
+        text: "Tu as 12 cartes cachées, en 3 lignes de 4. Retournes-en deux au choix. Le plus gros total commence. Aux manches suivantes, c'est celui qui a fermé la précédente.",
       },
       {
         icon: "👇",
@@ -34,11 +34,11 @@ const rules: LocalizedRules = {
       {
         title: "Les 150 cartes",
         items: [
-          { icon: "🟢", label: "-2", text: "5 cartes. La meilleure carte du jeu." },
-          { icon: "🟢", label: "-1", text: "10 cartes. Fait baisser ton total." },
+          { icon: "🟣", label: "-2", text: "5 cartes. La meilleure carte du jeu." },
+          { icon: "🟣", label: "-1", text: "10 cartes. Fait baisser ton total." },
           { icon: "⚪", label: "0", text: "15 cartes. Ne coûte rien." },
-          { icon: "🔵", label: "1 à 4", text: "10 cartes de chaque. À garder." },
-          { icon: "🟠", label: "5 à 8", text: "10 cartes de chaque. À remplacer si tu peux." },
+          { icon: "🟢", label: "1 à 4", text: "10 cartes de chaque. À garder." },
+          { icon: "🟡", label: "5 à 8", text: "10 cartes de chaque. À remplacer si tu peux." },
           { icon: "🔴", label: "9 à 12", text: "10 cartes de chaque. À remplacer vite, ou à aligner par trois." },
         ],
       },
@@ -52,7 +52,7 @@ const rules: LocalizedRules = {
       {
         icon: "🃏",
         title: "Flip two cards",
-        text: "You have 12 hidden cards, in 3 rows of 4. Flip any two. The highest total of the two goes first.",
+        text: "You have 12 hidden cards, in 3 rows of 4. Flip any two. The highest total goes first. In later rounds, whoever closed the previous one does.",
       },
       {
         icon: "👇",
@@ -79,11 +79,11 @@ const rules: LocalizedRules = {
       {
         title: "The 150 cards",
         items: [
-          { icon: "🟢", label: "-2", text: "5 cards. The best card in the game." },
-          { icon: "🟢", label: "-1", text: "10 cards. Lowers your total." },
+          { icon: "🟣", label: "-2", text: "5 cards. The best card in the game." },
+          { icon: "🟣", label: "-1", text: "10 cards. Lowers your total." },
           { icon: "⚪", label: "0", text: "15 cards. Costs nothing." },
-          { icon: "🔵", label: "1 to 4", text: "10 of each. Worth keeping." },
-          { icon: "🟠", label: "5 to 8", text: "10 of each. Replace them if you can." },
+          { icon: "🟢", label: "1 to 4", text: "10 of each. Worth keeping." },
+          { icon: "🟡", label: "5 to 8", text: "10 of each. Replace them if you can." },
           { icon: "🔴", label: "9 to 12", text: "10 of each. Replace them fast, or line up three." },
         ],
       },

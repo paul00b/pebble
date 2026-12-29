@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import type { MatchInfo, Player, RoomState, SkyjoCell, SkyjoPlayerPublic, SkyjoView } from "@shared";
+import type { Player, RoomState, SkyjoCell, SkyjoPlayerPublic, SkyjoView } from "@shared";
 import { Avatar, cx } from "@/components/primitives";
 import { Sheet } from "@/components/Sheet";
 import { playSound } from "@/lib/sound";
@@ -10,7 +10,7 @@ import { useT } from "@/lib/useT";
 import { Results, StatusBar, useSize } from "./kit";
 import { RoundScores } from "./RoundScores";
 
-type View = SkyjoView & { match: MatchInfo };
+type View = SkyjoView;
 
 const COLS = 4;
 const RATIO = 1.38;

@@ -37,13 +37,6 @@
   --color-team-red: #d8324a;
   --color-team-blue: #2459d6;
 
-  /* LEGACY names, only while the game views move over. */
-  --color-cloud: #14203a;
-  --color-mist: #14203a;
-  --color-faint: #14203a;
-  --color-accent: #ffffff;
-  --color-ink-900: #14203a;
-
   --radius-panel: 1.25rem;
   --radius-control: 0.875rem;
   --radius-card: 0.625rem;
@@ -172,7 +165,7 @@ summary {
   *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    transition: none !important;
     scroll-behavior: auto !important;
   }
 }

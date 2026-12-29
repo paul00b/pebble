@@ -25,7 +25,7 @@ export function Panel({
 }
 
 /* ── Button ─────────────────────────────────────────────────────────────── */
-type Variant = "primary" | "secondary" | "quiet" | "danger" | "ghost";
+type Variant = "primary" | "secondary" | "quiet" | "danger";
 type Size = "sm" | "md" | "lg";
 
 const VARIANT: Record<Variant, string> = {
@@ -36,7 +36,6 @@ const VARIANT: Record<Variant, string> = {
   /** Low-stakes, no box until hover. */
   quiet: "bg-transparent text-ink font-medium enabled:hover:bg-ink/8",
   danger: "bg-bad text-white font-semibold enabled:hover:brightness-95",
-  ghost: "bg-paper text-ink", // LEGACY, use "secondary"
 };
 const SIZE: Record<Size, string> = {
   sm: "min-h-10 px-3.5 text-sm",
@@ -290,9 +289,4 @@ export function Stepper({
       )}
     </div>
   );
-}
-
-/* ── LEGACY: only here while the game views move over. Do not use. ───────── */
-export function GlassCard({ strong: _s, ...rest }: { children: ReactNode; className?: string; strong?: boolean } & HTMLMotionProps<"div">) {
-  return <Panel {...rest} />;
 }

@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { motion } from "framer-motion";
-import { bullHeads, type MatchInfo, type Player, type RoomState, type SixQuiPrendView, type SixTurnEntry } from "@shared";
+import { bullHeads, type Player, type RoomState, type SixQuiPrendView, type SixTurnEntry } from "@shared";
 import { Avatar, Button, cx } from "@/components/primitives";
 import { playSound } from "@/lib/sound";
 import { useStore } from "@/lib/store";
@@ -8,7 +8,7 @@ import { useT } from "@/lib/useT";
 import { Hand, PlayerStrip, Results, StatusBar, useSize } from "./kit";
 import { RoundScores } from "./RoundScores";
 
-type View = SixQuiPrendView & { match: MatchInfo };
+type View = SixQuiPrendView;
 
 const SLOTS = 6;
 const RATIO = 1.42;

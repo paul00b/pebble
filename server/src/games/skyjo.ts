@@ -44,6 +44,8 @@ interface SkyjoState extends Clocked {
   stage: "await" | "resolveDraw";
   held: number | null;
   closerId: string | null;
+  /** Who closed the previous round: they open this one. */
+  openerId: string | null;
   /** Scores of the round that just ended, closer penalty included. */
   finalScores: Record<string, number> | null;
   match: MatchInfo;
@@ -88,7 +90,7 @@ const engine: GameEngine<SkyjoState> = {
   init(players: Player[], _now, opts): SkyjoState {
     const order = players.map((p) => p.id);
     const { scoreTarget } = sanitizeScoreTarget((opts?.settings as Partial<ScoreTargetSettings>) ?? {}, SKYJO_TARGETS);
-    return { ...deal(order), order, match: newMatch(order, scoreTarget), over: false, winnerId: null, winnerIds: [] };
+    return { ...deal(order), order, openerId: null, match: newMatch(order, scoreTarget), over: false, winnerId: null, winnerIds: [] };
   },
 
   action(state, pid, action: GameAction, ctx): boolean {
@@ -222,7 +224,7 @@ export const skyjo = withTurnClock(engine, {
 /** Everything that starts over with each round. */
 function deal(
   order: string[]
-): Omit<SkyjoState, "order" | "match" | "over" | "winnerId" | "winnerIds" | "clock"> {
+): Omit<SkyjoState, "order" | "match" | "over" | "openerId" | "winnerId" | "winnerIds" | "clock"> {
   const deck = buildDeck();
   const grids: Record<string, Cell[]> = {};
   for (const id of order) {
@@ -243,6 +245,7 @@ function deal(
 
 function nextRound(state: SkyjoState): boolean {
   if (state.phase !== "done" || state.over) return false;
+  state.openerId = state.closerId;
   Object.assign(state, deal(state.order));
   state.match.round += 1;
   return true;
@@ -250,12 +253,16 @@ function nextRound(state: SkyjoState): boolean {
 
 const flippedCount = (grid: Cell[]) => grid.filter((c) => c.up && !c.gone).length;
 
-/** Once all players have flipped two, the highest pair starts. */
+/** Once all players have flipped two: the highest pair starts the first round,
+ *  then whoever closed the previous one (official rule). */
 function startIfReady(state: SkyjoState) {
   if (!state.order.every((id) => flippedCount(state.grids[id]) >= 2)) return;
   const sum = (id: string) =>
     state.grids[id].filter((c) => c.up).reduce((s, c) => s + c.value, 0);
-  state.currentId = [...state.order].sort((x, y) => sum(y) - sum(x))[0];
+  state.currentId =
+    state.openerId && state.order.includes(state.openerId)
+      ? state.openerId
+      : [...state.order].sort((x, y) => sum(y) - sum(x))[0];
   state.phase = "turn";
   state.stage = "await";
 }
@@ -342,7 +349,7 @@ function endGame(state: SkyjoState) {
   state.winnerId = state.winnerIds[0] ?? null;
 }
 
-function skyjoView(state: SkyjoState): SkyjoView & { match: MatchInfo } {
+function skyjoView(state: SkyjoState): SkyjoView {
   const players: SkyjoPlayerPublic[] = state.order.map((id) => {
     const grid = state.grids[id];
     const cells: SkyjoCell[] = grid.map((c) =>

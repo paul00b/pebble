@@ -172,6 +172,11 @@ function fresh(ids: string[]): any {
   ok(!skyjo.action(s, "b", { type: "next" }, A) && !skyjo.action(s, "b", { type: "flip", index: 0 }, A), "skyjo: only the host starts the next round");
   ok(skyjo.action(s, "a", { type: "next" }, host) && s.phase === "flip2" && s.match.round === 2 && s.closerId === null && !view().finalScores,
     "skyjo: the next round deals fresh grids");
+  // Whatever the cards say, a closed the last round, so a opens this one.
+  s.grids.a = cells([0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10], false);
+  s.grids.b = cells([12, 12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10], false);
+  for (const id of ["b", "a"]) for (const index of [0, 1]) skyjo.action(s, id, { type: "flip", index }, A);
+  ok(s.phase === "turn" && s.currentId === "a", "skyjo: whoever closed a round opens the next one");
   ok(!skyjo.action(s, "a", { type: "next" }, host), "skyjo: a round in progress can't be skipped");
   lastTurn(3, 11);
   const at = view().turnDeadline;

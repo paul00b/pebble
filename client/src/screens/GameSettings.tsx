@@ -87,7 +87,7 @@ export function GameSettings({ room, isHost }: { room: RoomState; isHost: boolea
       )}
 
       {g === "gartic" && (
-        <Stepper label={t("set.ga.laps")} hint={t("set.ga.lapsHint")} value={s.gartic.laps} {...GA_BOUNDS.laps} disabled={lock} onChange={(v) => set({ laps: v })} />
+        <Stepper label={t("set.ga.laps")} hint={t("set.ga.lapsHint", { n: room.players.length, min: Math.max(1, Math.round((room.players.length * s.gartic.laps * 75) / 60)) })} value={s.gartic.laps} {...GA_BOUNDS.laps} disabled={lock} onChange={(v) => set({ laps: v })} />
       )}
 
       {g === "devine9" && (

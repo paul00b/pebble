@@ -3,6 +3,7 @@
 // broadcasts. Clients render exactly what's here and send back GameActions.
 
 import type { ChateauDeck } from "./chateauCards";
+import type { MatchInfo } from "./settings";
 
 export type Language = "fr" | "en";
 
@@ -239,6 +240,8 @@ export interface SixQuiPrendView {
    *  forward-replay each placement in `lastTurn` as an animation (scoops destroy
    *  the pre-scoop row content, so it can't be reconstructed from `rows` alone). */
   lastStartRows?: number[][];
+  /** Rounds and running totals. Between two rounds: `phase` is "done", `over` false. */
+  match: MatchInfo;
   over: boolean;
   winnerId?: string | null;
   /** Every player tied for first (one entry when there is no tie). */
@@ -344,6 +347,8 @@ export interface SkyjoView {
   deckCount: number;
   closerId?: string | null;
   finalScores?: Record<string, number>;
+  /** Rounds and running totals. Between two rounds: `phase` is "done", `over` false. */
+  match: MatchInfo;
   over: boolean;
   winnerId?: string | null;
   /** Everyone tied on the lowest score (a shared win has several ids). */
