@@ -50,7 +50,7 @@ npm run test:visual  # real browsers at 6 screen sizes play each game; screensho
 ```
 
 - **Run a single engine test suite directly:** `npx tsx scripts/skyjo-test.ts` (each game has its own `scripts/<game>-test.ts`).
-- `test:engine` is the fast inner loop - pure reducer logic, no network. `test:lobby`/`test:games`/`test:lifecycle`/`test:visual` need `npm run dev` running first.
+- `test:engine` is the fast inner loop - pure reducer logic, no network. `test:lobby`/`test:games`/`test:visual` need `npm run dev` running first; `test:lifecycle` starts its own server.
 - `node scripts/visual.mjs uno skyjo` tests only those games (`home` = landing + lobby). Env: `BASE`, `OUT`, `STEPS`, `LOCALE_UI`. Look at the screenshots, not only at the report.
 - There is **no lint step** and **no compiled build for the server** - it runs straight from TypeScript source via `tsx` in dev and prod.
 

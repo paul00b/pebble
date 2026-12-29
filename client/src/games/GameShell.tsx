@@ -68,7 +68,7 @@ export function GameShell({
       <header className="mx-auto flex h-13 w-full max-w-6xl shrink-0 items-center justify-between gap-2 pl-4 pr-1.5 short:h-11">
         <h1 className="flex min-w-0 items-center gap-2 font-display text-xl leading-none">
           <span aria-hidden>{gameById(game).emoji}</span>
-          <span className={cx("truncate", t(`game.${game}.name`).length > 14 && "max-sm:text-base")}>{t(`game.${game}.name`)}</span>
+          <span className={cx("truncate", t(`game.${game}.name`).length > 12 && "max-sm:text-base")}>{t(`game.${game}.name`)}</span>
         </h1>
         <div className="flex items-center">
           <Button variant="secondary" size="sm" icon="help" onClick={openRules} className="mr-1">
