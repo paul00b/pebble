@@ -23,10 +23,11 @@ export interface BombState {
   deadline: number;
 }
 
-/** Below this height there is only room for the bomb and who holds it. */
-export const COMPACT = 236;
 /** The size of a drawn pixel, for a stage this big (CSS pixels). */
 export const bombScale = (w: number, h: number) => (h > 520 && w > 700 ? 3 : 2);
+
+/** No room for everybody in a circle: only the bomb and whoever holds it. */
+export const compact = (seats: number, h: number) => h < (seats > 4 ? 330 : 236);
 
 /** Everyone in a circle, in fractions of the stage. Shared with the DOM labels. */
 export function circle(n: number, w: number, h: number) {
@@ -68,7 +69,7 @@ export class BombScene extends Stage {
   }
   protected layout() {
     const { W, H } = this;
-    this.small = H * this.px < COMPACT;
+    this.small = compact(this.s?.seats.length ?? 0, H * this.px);
     this.cx0 = W / 2;
     this.cy0 = this.small ? H - 8 : (31 + H - 48 / this.px) / 2 + 9;
     this.floor = new Float32Array(W * H * 2);
@@ -91,6 +92,7 @@ export class BombScene extends Stage {
   sync(s: BombState) {
     const before = this.s;
     this.s = s;
+    if (this.W && compact(s.seats.length, this.H * this.px) !== this.small) this.layout();
     this.place();
     if (!before) this.aim(true);
     else if (before.current !== s.current && this.gone <= 0) this.aim(false);
@@ -103,6 +105,7 @@ export class BombScene extends Stage {
       this.tints.set(p.id, p);
       let q = this.sp.get(p.id);
       if (!q || q.id !== p.spirit) this.sp.set(p.id, (q = new Spirit(p.spirit, 0, 0, k)));
+      q.k = k;
       q.x = Math.round(at[i].x * W);
       q.y = Math.round(at[i].y * H);
       q.soot = p.out ? 0.9 : Math.min(q.soot, 0.5);

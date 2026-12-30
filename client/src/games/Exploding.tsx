@@ -739,7 +739,7 @@ function Boom({ who, you, t }: { who?: Player; you: boolean; t: T }) {
   return (
     <motion.div
       role="alert"
-      className="pointer-events-none absolute inset-0 z-10 grid place-items-center overflow-hidden bg-ink text-night"
+      className="pointer-events-none absolute inset-0 z-10 grid place-items-center overflow-hidden bg-ink text-paper"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
@@ -775,7 +775,7 @@ function Boom({ who, you, t }: { who?: Player; you: boolean; t: T }) {
         animate={{ scale: 1, opacity: 1 }}
         transition={{ delay: 0.75, type: "spring", stiffness: 420, damping: 13 }}
       >
-        <span className="font-display text-6xl leading-none sm:text-8xl short:text-5xl">{t("ek.boom")}</span>
+        <span className="font-display text-6xl leading-none text-night sm:text-8xl short:text-5xl">{t("ek.boom")}</span>
         <span className="flex items-center gap-2 text-balance rounded-control bg-paper px-3 py-1.5 font-semibold leading-tight sm:text-xl">
           {who && <Avatar spirit={who.avatar} color={who.color} size={34} dim />}
           {you ? t("ek.boomYou") : t("ek.boomWho", { name: who?.name ?? "…" })}

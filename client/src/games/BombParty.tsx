@@ -9,7 +9,7 @@ import { useClock } from "@/lib/useClock";
 import { playSound } from "@/lib/sound";
 import { tintIndex } from "@/pixel/palette";
 import { PixelStage } from "@/pixel/react";
-import { BombScene, COMPACT, circle } from "@/pixel/scenes/bomb";
+import { BombScene, circle, compact } from "@/pixel/scenes/bomb";
 import { BOMB_BONUS_ALPHABET } from "@shared";
 import type { BombPartyView, Player, RoomState } from "@shared";
 
@@ -124,7 +124,7 @@ function Arena({ game, players, ids, mine }: { game: BombPartyView; players: Rec
   const t = useT();
   const { ref, width, height } = useSize<HTMLDivElement>();
   const scene = useRef<BombScene | null>(null);
-  const small = height > 0 && height < COMPACT;
+  const small = height > 0 && compact(ids.length, height);
   const crowd = ids.length > 8;
 
   const sync = () =>
@@ -312,7 +312,7 @@ function Letters({ have }: { have: string }) {
         {BOMB_BONUS_ALPHABET.map((c) => (
           <span
             key={c}
-            className={cx("grid h-7 flex-1 place-items-center text-base uppercase leading-none", have.includes(c) ? "bg-ink text-night" : "bg-paper text-soft")}
+            className={cx("grid h-7 flex-1 place-items-center text-base uppercase leading-none", have.includes(c) ? "bg-ink text-paper" : "bg-paper text-soft")}
           >
             {c}
           </span>

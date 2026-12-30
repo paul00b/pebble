@@ -42,13 +42,15 @@ export function Camp({ players, winners, hostId, onPick, className }: { players:
               <Tag
                 {...(pick ? { type: "button" as const, onClick: () => onPick(p), "aria-label": t("lobby.kickName", { name: p.name }) } : {})}
                 className={cx(
-                  "max-w-full truncate bg-night/85 px-1.5 text-sm leading-[1.15rem]",
+                  "max-w-full bg-night/85 px-1.5 text-sm leading-[1.15rem]",
                   winners?.includes(p.id) ? "text-hot" : !p.connected ? "text-soft" : "text-ink",
-                  pick && "pointer-events-auto relative before:absolute before:-inset-x-2 before:-inset-y-3 hover:bg-hot hover:text-night"
+                  pick && "pointer-events-auto relative before:absolute before:-inset-x-1 before:-bottom-1 before:-top-9 hover:bg-hot hover:text-night"
                 )}
               >
-                {p.connected ? name : `${name}, ${t("lobby.away").toLowerCase()}`}
-                {p.id === hostId && p.connected && <Icon name="crown" size={14} className="-mt-1 ml-1.5 inline text-hot" />}
+                <span className="block truncate">
+                  {p.connected ? name : `${name}, ${t("lobby.away").toLowerCase()}`}
+                  {p.id === hostId && p.connected && <Icon name="crown" size={14} className="-mt-1 ml-1.5 inline text-hot" />}
+                </span>
               </Tag>
             </li>
           );

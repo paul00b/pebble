@@ -142,7 +142,7 @@ export function Badge({
 }) {
   const TONE = {
     plain: "bg-ink/12 text-ink",
-    ink: "bg-ink text-night",
+    ink: "bg-ink text-paper",
     good: "bg-good text-night",
     bad: "bg-bad text-night",
     warn: "bg-warn text-night",
@@ -198,7 +198,7 @@ export function Segmented<T extends string | number>({
           onClick={() => onChange(o.value)}
           className={cx(
             "min-h-10 flex-1 px-2 text-sm leading-none",
-            o.value === value ? "bg-ink text-night" : "text-ink enabled:hover:bg-ink/12",
+            o.value === value ? "bg-ink text-paper" : "text-ink enabled:hover:bg-ink/12",
             disabled && "cursor-default"
           )}
         >

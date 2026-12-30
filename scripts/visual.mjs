@@ -85,6 +85,7 @@ async function audit(page, label) {
         if (c[3] > 0.99) break;
       }
       for (let p = el; p; p = p.parentElement) alpha *= +getComputedStyle(p).opacity;
+      if (alpha < 0.15) return 99; // fading away
       const back = stack.reverse().reduce((b, c) => over(c, b), [0, 0, 0]), ink = rgba(getComputedStyle(el).color);
       ink[3] *= alpha;
       const a = lum(over(ink, back)), b = lum(back);

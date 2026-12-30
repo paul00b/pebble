@@ -67,7 +67,7 @@ function Setup({ room, game, players }: { room: RoomState; game: Devine9View; pl
                   </span>
                 ))}
               </span>
-              <span className={cx("grid min-h-11 w-full place-items-center rounded-control font-semibold", mine ? "bg-ink text-night" : "bg-paper text-ink")}>
+              <span className={cx("grid min-h-11 w-full place-items-center rounded-control font-semibold", mine ? "bg-ink text-paper" : "bg-paper text-ink")}>
                 {mine ? t("d9.yourTeam") : t("d9.join")}
               </span>
             </button>
@@ -213,13 +213,13 @@ function Card({ game }: { game: Devine9View }) {
               onClick={() => gameAction({ type: "validate", index: i, on: !on })}
               whileTap={live ? { scale: 0.94 } : undefined}
               className={cx(
-                "flex min-h-11 flex-col rounded-control p-1.5 transition-colors disabled:cursor-default",
+                "relative flex min-h-11 flex-col rounded-control p-1.5 transition-colors disabled:cursor-default",
                 on ? "bg-good text-night" : reveal && !live ? "bg-paper/50" : "piece"
               )}
             >
-              <span className="min-h-0 w-full flex-1"><FitText text={word} min={13} max={34} /></span>
+              <span className="min-h-0 w-full flex-1"><FitText text={word} min={14} max={34} /></span>
               {on ? (
-                <span className="mx-auto h-5 shrink-0 short:hidden"><Icon name="check" size={20} /></span>
+                <span className="absolute bottom-0.5 right-0.5 short:hidden"><Icon name="check" size={16.5} /></span>
               ) : reveal ? (
                 <span className="shrink-0 text-xs leading-tight short:hidden">{t("d9.notSaid")}</span>
               ) : null}
@@ -235,7 +235,7 @@ function Card({ game }: { game: Devine9View }) {
         whileTap={live ? { scale: 0.97 } : undefined}
         className={cx(
           "flex min-h-14 shrink-0 items-center gap-3 rounded-control px-4 py-1.5 text-left disabled:cursor-default sm:min-h-18 short:min-h-11",
-          game.bombHit ? "bg-bad text-night" : "bg-ink text-night"
+          game.bombHit ? "bg-bad text-night" : "bg-ink text-paper"
         )}
       >
         <span className="text-3xl leading-none" aria-hidden>{game.bombHit ? "💥" : "💣"}</span>

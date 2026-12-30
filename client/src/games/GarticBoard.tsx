@@ -308,7 +308,7 @@ export function GarticTools({ brush, onChange, onUndo, onClear }: { brush: Brush
       title={t(`ga.tool.${tool}`)}
       aria-pressed={brush.tool === tool}
       onClick={() => onChange({ ...brush, tool })}
-      className={cx(key, brush.tool === tool ? "bg-ink text-night" : "hover:bg-ink/8", extra)}
+      className={cx(key, brush.tool === tool ? "bg-ink text-paper" : "hover:bg-ink/8", extra)}
     >
       <Glyph name={tool} />
     </button>

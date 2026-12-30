@@ -470,7 +470,7 @@ const Choice = ({ on, disabled, onClick, label, children }: { on: boolean; disab
     onClick={onClick}
     className={cx(
       "min-h-11 flex-1 rounded-control px-2 text-sm leading-tight ring-inset",
-      on ? "bg-ink text-night" : "bg-paper ring-1 ring-line",
+      on ? "bg-ink text-paper" : "bg-paper ring-1 ring-line",
       disabled && "cursor-not-allowed bg-ink/8"
     )}
   >
@@ -596,7 +596,7 @@ function Final({ room, game }: { room: RoomState; game: ChateauView }) {
                 type="button"
                 aria-pressed={p.id === shown.p.id}
                 onClick={() => setViewed(p.id)}
-                className={cx("flex min-h-11 shrink-0 items-center gap-2 rounded-control px-2.5 text-sm font-semibold", p.id === shown.p.id ? "bg-ink text-night" : "bg-ink/8")}
+                className={cx("flex min-h-11 shrink-0 items-center gap-2 rounded-control px-2.5 text-sm font-semibold", p.id === shown.p.id ? "bg-ink text-paper" : "bg-ink/8")}
               >
                 <Avatar spirit={player.avatar} color={player.color} size={26} />
                 <span className="max-w-28 truncate">{p.id === youId ? t("common.youCap") : player.name}</span>

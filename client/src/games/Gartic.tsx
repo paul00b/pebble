@@ -282,7 +282,7 @@ function Feed({ messages, players }: { messages: GarticMessage[]; players: Playe
             transition={{ duration: 0.18 }}
             className={cx(
               "flex max-w-full shrink-0 items-center gap-1.5  py-1 pl-1 pr-3 text-sm leading-tight",
-              m.correct ? "bg-good font-semibold text-night" : m.close ? "bg-ink text-night" : "bg-paper/60"
+              m.correct ? "bg-good font-semibold text-night" : m.close ? "bg-ink text-paper" : "bg-paper/60"
             )}
           >
             <Avatar spirit={players[m.playerId].avatar} color={players[m.playerId].color} size={22} />

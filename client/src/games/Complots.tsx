@@ -487,7 +487,7 @@ function RoleCard({ role, big, lost, selected, onClick }: { role: Role; big: boo
       className={cx(
         "piece relative flex w-full min-w-0 rounded-card",
         big ? "h-[clamp(9.5rem,25dvh,16rem)] flex-col p-1.5 text-center" : "min-h-12 items-center gap-2 px-2.5 text-left",
-        lost && "opacity-55",
+        lost && "opacity-70",
         selected && "outline-3 outline-hot"
       )}
       style={{ background: tint }}

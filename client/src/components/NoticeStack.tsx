@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { useStore } from "@/lib/store";
 
-const TONE = { info: "bg-ink text-night", warn: "bg-hot text-night", error: "bg-bad text-night" } as const;
+const TONE = { info: "bg-ink text-paper", warn: "bg-hot text-night", error: "bg-bad text-night" } as const;
 
 /** Short-lived messages. They sit in the header band so they never cover the
  *  board, the hand or a button players need, and only the latest one shows. */

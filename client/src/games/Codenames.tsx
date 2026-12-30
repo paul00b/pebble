@@ -350,7 +350,7 @@ const FILL: Record<CodenamesCardColor, string> = {
   red: "bg-team-red text-night",
   blue: "bg-team-blue text-night",
   neutral: "bg-ink/20 text-ink",
-  assassin: "bg-ink text-night",
+  assassin: "bg-ink text-paper",
 };
 
 function Mark({ color, size }: { color: CodenamesCardColor; size: number }) {

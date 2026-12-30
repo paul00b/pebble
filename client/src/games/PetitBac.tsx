@@ -381,7 +381,7 @@ function AnswerLine({
         </span>
         <span className="flex shrink-0 flex-col items-end gap-1 pr-3">
           {!locked && (
-            <span className={cx(" px-3 py-1.5 text-sm font-semibold leading-none", voted ? "bg-ink text-night" : "ring-1 ring-inset ring-ink/40")}>
+            <span className={cx(" px-3 py-1.5 text-sm font-semibold leading-none", voted ? "bg-ink text-paper" : "ring-1 ring-inset ring-ink/40")}>
               {t(`pb.${a.letterOk ? "wrong" : "save"}${voted ? "On" : ""}`)}
             </span>
           )}

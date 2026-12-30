@@ -169,7 +169,7 @@ function Grid({
               {captions ? (
                 <span className="flex h-5 items-center justify-center whitespace-nowrap text-xs font-semibold" style={{ marginTop: 4 - gap / 2 }}>
                   {need != null && (
-                    <span className={cx(" px-1.5 py-0.5 leading-none", clears ? "bg-ink text-night" : "bg-paper/60")}>
+                    <span className={cx(" px-1.5 py-0.5 leading-none", clears ? "bg-ink text-paper" : "bg-paper/60")}>
                       {clears ? t("sk.clears") : t(width < 64 ? "sk.needShort" : "sk.need", { card: need })}
                     </span>
                   )}
@@ -348,7 +348,7 @@ function Pile({ label, onClick, strong, children, ariaLabel }: {
       <span
         className={cx(
           "whitespace-nowrap  px-2.5 py-1 text-sm font-semibold leading-none",
-          onClick ? (strong ? "bg-ink text-night" : "bg-paper") : ""
+          onClick ? (strong ? "bg-ink text-paper" : "bg-paper") : ""
         )}
       >
         {label}

@@ -67,7 +67,7 @@ function Waiting({
 
       <header className="flex h-15 shrink-0 items-center justify-between gap-2 short:h-13">
         <span className="hidden sm:block"><Wordmark /></span>
-        <span className="sm:hidden"><Wordmark compact /></span>
+        <span className="max-[350px]:hidden sm:hidden"><Wordmark compact /></span>
         <RoomCodePill code={room.code} />
         <div className="flex items-center">
           <span className="relative lg:hidden">

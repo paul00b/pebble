@@ -276,7 +276,7 @@ function Known({ card, label, safe }: { card?: Card; label: string; safe: boolea
   return (
     <>
       {card && (
-        <span className="inline-flex min-h-7 shrink-0 items-center whitespace-nowrap rounded-md bg-ink px-2 text-xs text-night">
+        <span className="inline-flex min-h-7 shrink-0 items-center whitespace-nowrap rounded-md bg-ink px-2 text-xs text-paper">
           {t(label, { card: `${LL_VALUES[card]} ${t(`ll.card.${card}`)}` })}
         </span>
       )}

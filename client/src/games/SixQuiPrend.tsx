@@ -237,7 +237,7 @@ function Table({
                 <span
                   className={cx(
                     "flex flex-col items-center justify-center gap-0.5 self-stretch rounded-card font-bold leading-none tabular-nums",
-                    onTake && "bg-ink text-night",
+                    onTake && "bg-ink text-paper",
                     taken && "text-night"
                   )}
                   style={{ width: total }}

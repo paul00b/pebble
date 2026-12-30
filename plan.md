@@ -251,7 +251,7 @@ On your go, I'll start **Phase 0 + Phase 1**: scaffold the monorepo and build th
 
 ## 13. Build status / resume notes
 
-> Living log of what's actually built, so work can be picked up on any machine. Last updated: **2026-12-29**.
+> Living log of what's actually built, so work can be picked up on any machine. Last updated: **2026-12-30**.
 
 ### Repo reality (vs. §5 plan)
 - Workspace name is **`pebble`** (npm workspaces, not pnpm). Two workspaces: `client/` (React + Vite) and `server/` (Node + Socket.IO). Shared types live in **`shared/src/`** and are imported by relative path (`../../../shared/src/*.js`) on the server and via the `@shared` alias on the client.
@@ -354,3 +354,13 @@ UX, UI, rules, dictionary, resilience and game design reviewed for the 13 games.
 - **Game design**: undo in Gartic, multi-round 6 Qui Prend and Skyjo, live score preview in Château Combo, fewer Defuses with two players in Exploding Kittens.
 - **Tests**: `npm run test:lifecycle` (disconnects, kick, spectators) and `npm run test:visual` (real browsers at 6 sizes).
 - **Not verified**: Docker image build, real iPhone/Android devices, the live tunnel.
+
+### Session 2026-12-30 - "La nuit", pixel art direction (COMPLETE)
+"La table" is replaced by a dark pixel art look, validated on boards first. How it works: `CLAUDE.md`, Conventions.
+
+- **Everywhere**: own pixel engine, pixel font and pixel emojis, four palettes (Encre by default), a ground lit in real time by what matters, sparks, glints.
+- **Deeply redrawn**: home, lobby, Bomb Party, results. The 12 other games keep their layout and take the new skin and lights.
+- **Avatars**: 16 pebble spirits instead of emojis.
+- **Sound**: rewritten, with music, volume and music levels.
+- **Bomb Party**: your turn is a warm frame, a banner, a sound, a vibration and the tab title.
+- **Not verified**: real phones, the sounds by ear, Docker image build.

@@ -50,7 +50,7 @@ export function Shield({ of, em = 1.45, crossed }: { of: ChateauShield | "any" |
 export function Coin({ n, em = 1.45, plus, tooDear }: { n: number; em?: number; plus?: boolean; tooDear?: boolean }) {
   return (
     <span
-      className={cx("pebble grid shrink-0 place-items-center border-[0.09em] border-ink font-bold leading-none tabular-nums", tooDear ? "bg-bad text-night" : "text-ink")}
+      className={cx("print pebble grid shrink-0 place-items-center border-[0.09em] border-ink font-bold leading-none tabular-nums", tooDear ? "bg-bad text-night" : "text-ink")}
       style={{ minWidth: `${em}em`, height: `${em}em`, background: tooDear ? undefined : "var(--hue-yellow)" }}
     >
       <span style={{ fontSize: `${em * (plus ? 0.52 : 0.62)}em` }}>{n}{plus && "+"}</span>
