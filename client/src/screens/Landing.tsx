@@ -1,11 +1,12 @@
 import { useState } from "react";
-import { motion } from "framer-motion";
-import { Button, TextField, cx } from "@/components/primitives";
-import { Wordmark } from "@/components/Wordmark";
+import { Button, IconButton, TextField, cx } from "@/components/primitives";
 import { ConnectionBadge } from "@/components/ConnectionBadge";
-import { LanguageToggle } from "@/components/LanguageToggle";
+import { Settings } from "@/components/Settings";
+import { Sheet } from "@/components/Sheet";
 import { SoundToggle } from "@/components/SoundToggle";
-import { TABLE, useTable } from "@/lib/theme";
+import { GameRune, PixelStage } from "@/pixel/react";
+import { TitleScene } from "@/pixel/scenes/title";
+import { playSound } from "@/lib/sound";
 import { useT } from "@/lib/useT";
 import { GAMES, type GameId } from "@shared";
 
@@ -20,133 +21,100 @@ export function Landing({
   onSandbox: () => void;
 }) {
   const t = useT();
-  useTable("home");
   const [code, setCode] = useState("");
+  const [prefs, setPrefs] = useState(false);
   const ready = code.trim().length >= 3;
 
   return (
-    <div className="mx-auto flex min-h-dvh max-w-6xl flex-col px-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-[env(safe-area-inset-top)] sm:px-8">
-      <ConnectionBadge />
-      <header className="-mr-2 flex h-16 items-center justify-between">
-        <Wordmark />
-        <div className="flex items-center">
+    <div className="flex min-h-dvh flex-col pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+      <div className="relative">
+        {/* PEBBLE falls from the sky by the fire: the scene is the title. */}
+        <h1 className="sr-only">Pebble</h1>
+        <PixelStage make={(cv) => new TitleScene(cv)} className="h-[clamp(15rem,52svh,38rem)] w-full bg-night" />
+        <header className="absolute right-2 top-[max(0.5rem,env(safe-area-inset-top))] flex bg-night/70">
           <SoundToggle />
-          <LanguageToggle />
-        </div>
-      </header>
+          <IconButton icon="settings" label={t("common.settings")} onClick={() => setPrefs(true)} />
+        </header>
+      </div>
+      <ConnectionBadge />
 
-      <main className="flex flex-1 flex-col justify-center gap-10 py-4 lg:grid lg:grid-cols-[1fr_1.1fr] lg:items-center lg:gap-14">
-        <div>
-          <h1 className="font-display text-[clamp(2.9rem,13vw,5.4rem)] leading-[0.98] -ml-0.5 lg:text-[clamp(4rem,6.6vw,6.2rem)]">
-            {t("landing.title1")} {t("landing.title2")}
-          </h1>
-          <p className="mt-6 max-w-md text-lg leading-snug">{t("landing.subtitle")}</p>
-
-          <div className="mt-7 flex max-w-md flex-col gap-3">
-            <Button size="lg" full onClick={() => onCreate()}>
-              {t("landing.create")}
+      <main className="mx-auto w-full max-w-5xl px-4 sm:px-8">
+        <p className="mt-5 text-balance text-center text-xl sm:text-2xl">{t("landing.subtitle")}</p>
+        <div className="mx-auto mt-4 grid max-w-md gap-3 md:max-w-none md:grid-cols-2 md:gap-6">
+          <Button size="lg" full onClick={() => onCreate()}>
+            {t("landing.create")}
+          </Button>
+          <form
+            className="flex items-center gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (ready) onJoin(code.trim());
+            }}
+          >
+            <TextField
+              value={code}
+              onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8))}
+              placeholder={t("landing.codePh")}
+              aria-label={t("join.code")}
+              autoCapitalize="characters"
+              autoComplete="off"
+              autoCorrect="off"
+              spellCheck={false}
+              enterKeyHint="go"
+              className={cx("min-h-14 flex-1", code && "text-2xl tracking-[0.15em]")}
+            />
+            <Button type="submit" size="lg" variant="secondary" disabled={!ready} className="px-4">
+              {t("join.joinBtn")}
             </Button>
-            <form
-              className="flex gap-2"
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (ready) onJoin(code.trim());
-              }}
-            >
-              <TextField
-                value={code}
-                onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8))}
-                placeholder={t("landing.codePh")}
-                aria-label={t("join.code")}
-                autoCapitalize="characters"
-                autoComplete="off"
-                autoCorrect="off"
-                spellCheck={false}
-                enterKeyHint="go"
-                className={cx("min-h-14 flex-1 border-transparent", code && "font-bold tracking-[0.2em]")}
-              />
-              <Button type="submit" size="lg" variant="secondary" disabled={!ready} className="px-5">
-                {t("join.joinBtn")}
-              </Button>
-            </form>
-          </div>
+          </form>
         </div>
 
-        {/* The shelf: every game is a painted pebble. Tap one to open a room with it. */}
-        <section aria-label={t("landing.nowPlaying")}>
-          <ul className="grid grid-cols-3 gap-x-2 gap-y-5 min-[30rem]:grid-cols-4 md:grid-cols-5 lg:grid-cols-4">
-            {GAMES.map((g, i) => (
+        {/* Every game is a carved pebble. Tap one to open a room with it. */}
+        <section aria-label={t("lobby.chooseGame")} className="mt-9">
+          <ul className="grid grid-cols-3 gap-x-1 gap-y-5 min-[30rem]:grid-cols-4 md:grid-cols-5 lg:grid-cols-7">
+            {GAMES.map((g) => (
               <li key={g.id}>
-                <GamePebble
-                  color={TABLE[g.id]}
-                  cut={i % 3}
-                  order={i}
-                  emoji={g.emoji}
-                  name={t(`game.${g.id}.name`)}
-                  meta={t("game.players", { min: g.minPlayers, max: g.maxPlayers })}
-                  onClick={() => onCreate(g.id)}
-                />
+                <GamePebble game={g.id} name={t(`game.${g.id}.name`)} meta={t("game.players", { min: g.minPlayers, max: g.maxPlayers })} onClick={() => onCreate(g.id)} />
               </li>
             ))}
             <li>
-              <GamePebble
-                color="#ffffff"
-                cut={1}
-                order={GAMES.length}
-                emoji="🧩"
-                name={t("landing.sandbox")}
-                meta={t("landing.sandboxTag")}
-                onClick={onSandbox}
-              />
+              <GamePebble game="sandbox" name={t("landing.sandbox")} meta={t("landing.sandboxTag")} onClick={onSandbox} />
             </li>
           </ul>
         </section>
       </main>
+
+      <Sheet open={prefs} onClose={() => setPrefs(false)} title={t("common.settings")}>
+        <Settings />
+      </Sheet>
     </div>
   );
 }
 
-function GamePebble({
-  color,
-  cut,
-  order,
-  emoji,
-  name,
-  meta,
-  onClick,
-}: {
-  color: string;
-  cut: number;
-  order: number;
-  emoji: string;
-  name: string;
-  meta: string;
-  onClick: () => void;
-}) {
+function GamePebble({ game, name, meta, onClick }: { game: GameId | "sandbox"; name: string; meta: string; onClick: () => void }) {
+  const [hot, setHot] = useState(false);
+  const on = () => {
+    if (!hot) playSound("type", { n: game.length });
+    setHot(true);
+  };
   return (
-    <motion.button
+    <button
       type="button"
       onClick={onClick}
-      whileTap={{ scale: 0.95 }}
-      className="group flex w-full flex-col items-center gap-2 rounded-panel text-center"
+      onPointerEnter={(e) => e.pointerType === "mouse" && on()}
+      onPointerLeave={() => setHot(false)}
+      onPointerDown={() => setHot(true)}
+      onFocus={() => setHot(true)}
+      onBlur={() => setHot(false)}
+      className="flex w-full flex-col items-center gap-1.5 text-center"
     >
-      {/* One entrance: the pebbles are dropped on the table, one after another. */}
-      <motion.span
-        initial={{ y: -36, opacity: 0, rotate: cut * 8 - 8 }}
-        animate={{ y: 0, opacity: 1, rotate: 0 }}
-        transition={{ type: "spring", stiffness: 420, damping: 20, delay: order * 0.035 }}
-        className={cx(
-          "sandbox-solid grid aspect-[1.12] w-[82%] max-w-32 place-items-center text-[clamp(2.2rem,9vw,3.4rem)] leading-none ring-4 ring-paper",
-          ["pebble-a", "pebble-b", "pebble-c"][cut]
-        )}
-        style={{ background: color }}
-      >
-        <span className="transition-transform duration-200 group-hover:scale-115" aria-hidden>{emoji}</span>
-      </motion.span>
-      <span>
-        <span className="block text-balance font-semibold leading-tight">{name}</span>
-        <span className="block text-sm leading-tight text-soft">{meta}</span>
+      <span className={cx("transition-transform duration-150 [transition-timing-function:steps(3)]", hot && "-translate-y-1.5")}>
+        <GameRune game={game} size={84} lit={hot} />
       </span>
-    </motion.button>
+      <span>
+        <span className={cx("block text-balance text-lg leading-none", hot && "text-hot")}>{name}</span>
+        <span className="mt-1 block text-sm leading-tight text-soft">{meta}</span>
+      </span>
+    </button>
   );
 }

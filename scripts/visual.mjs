@@ -35,8 +35,8 @@ const GAMES = {
   complots: [3, 6], chateau: [2, 5], loveletter: [2, 6], uno: [2, 10], exploding: [2, 5],
 };
 const NAMES = ["Léa", "Maximilien-Hugo", "Paul", "Inès", "Bob", "Clémentine"];
-const AV = ["🦊", "🐧", "🐸", "🦉", "🐙", "🦄"];
-const CO = ["#6ee7d6", "#7dd3fc", "#a78bfa", "#f4a8c7", "#fbbf72", "#86efac"];
+const AV = ["pousse", "amanite", "minuit", "neige", "couronne", "corne"];
+const CO = ["#7fd1c0", "#86bdf0", "#a893ec", "#f09cc0", "#f0b45c", "#9ccb74"];
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 mkdirSync(OUT, { recursive: true });
@@ -46,7 +46,7 @@ async function audit(page, label) {
   // Mobile emulation widens innerWidth when content overflows, so measure
   // against the size we asked for.
   const r = await page.evaluate((vw) => {
-    const out = { overflow: document.documentElement.scrollWidth - vw, clipped: [], small: [], tiny: new Set(),
+    const out = { overflow: document.documentElement.scrollWidth - vw, clipped: [], small: [], tiny: new Set(), faint: new Set(),
       pages: +Math.max(document.documentElement.scrollHeight / window.innerHeight,
         ...[...document.querySelectorAll("main")].map((m) => m.scrollHeight / Math.max(1, m.clientHeight))).toFixed(2) };
     const name = (el) => `${el.tagName.toLowerCase()} "${(el.innerText || el.getAttribute("aria-label") || el.placeholder || "").trim().slice(0, 24).replace(/\n/g, " ")}"`;
@@ -63,14 +63,44 @@ async function audit(page, label) {
       if ((b.right > vw + 2 || b.left < -2) && !scrollsX(el)) out.clipped.push(name(el));
       if (/BUTTON|INPUT|A/.test(el.tagName) && el.tagName !== "CANVAS" && (b.height < 36 || b.width < 32)) out.small.push(`${name(el)} ${Math.round(b.width)}x${Math.round(b.height)}`);
     }
+    // Contrast: the text colour against the solid colours stacked behind it.
+    const cv = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+    cv.canvas.width = cv.canvas.height = 1;
+    const rgba = (c) => {
+      cv.clearRect(0, 0, 1, 1);
+      cv.fillStyle = c;
+      cv.fillRect(0, 0, 1, 1);
+      const [r, g, b, a] = cv.getImageData(0, 0, 1, 1).data;
+      return [r, g, b, a / 255];
+    };
+    const lum = (c) => c.slice(0, 3).map((v) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const over = (a, b) => [0, 1, 2].map((i) => a[i] * a[3] + b[i] * (1 - a[3]));
+    const contrast = (el) => {
+      const stack = [];
+      let alpha = 1;
+      for (let p = el; p; p = p.parentElement) {
+        const st = getComputedStyle(p), c = rgba(st.backgroundColor);
+        if (st.backgroundImage !== "none") return 99;
+        stack.push(c);
+        if (c[3] > 0.99) break;
+      }
+      for (let p = el; p; p = p.parentElement) alpha *= +getComputedStyle(p).opacity;
+      const back = stack.reverse().reduce((b, c) => over(c, b), [0, 0, 0]), ink = rgba(getComputedStyle(el).color);
+      ink[3] *= alpha;
+      const a = lum(over(ink, back)), b = lum(back);
+      return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    };
     const w = document.createTreeWalker(document.querySelector("#root"), NodeFilter.SHOW_TEXT);
     while (w.nextNode()) {
       const s = w.currentNode.textContent.trim();
       if (s.length < 2 || !/[\p{L}\d]/u.test(s)) continue;
       const f = parseFloat(getComputedStyle(w.currentNode.parentElement).fontSize);
+      const box = w.currentNode.parentElement.getBoundingClientRect(), k = box.width > 2 && box.height > 2 ? contrast(w.currentNode.parentElement) : 99;
+      if (k < (f >= 24 ? 3 : 4.5)) out.faint.add(`${k.toFixed(1)} "${s.slice(0, 18)}"`);
       if (f < 11) out.tiny.add(`${f.toFixed(1)}px "${s.slice(0, 18)}"`);
     }
     out.tiny = [...out.tiny];
+    out.faint = [...out.faint];
     return out;
   }, page.viewportSize().width);
   const line = [];
@@ -78,6 +108,7 @@ async function audit(page, label) {
   if (r.clipped.length) line.push(`clipped: ${[...new Set(r.clipped)].slice(0, 5).join(", ")}`);
   if (r.small.length) line.push(`small targets(${r.small.length}): ${[...new Set(r.small)].slice(0, 4).join(", ")}`);
   if (r.tiny.length) line.push(`tiny text(${r.tiny.length}): ${r.tiny.slice(0, 3).join(", ")}`);
+  if (r.faint.length) line.push(`low contrast(${r.faint.length}): ${r.faint.slice(0, 4).join(", ")}`);
   problems.push(`${label.padEnd(34)} ${String(r.pages).padStart(5)} x stage height  ${line.join(" | ") || "ok"}`);
 }
 

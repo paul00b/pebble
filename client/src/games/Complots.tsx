@@ -11,10 +11,10 @@ type T = ReturnType<typeof useT>;
 
 /** Four painted roles: the whole card takes the colour. */
 const FACE: Record<Role, { emoji: string; tint: string }> = {
-  duke: { emoji: "👑", tint: "#ffcf4d" },
-  assassin: { emoji: "🗡️", tint: "#ff9a94" },
-  captain: { emoji: "⚓", tint: "#8fd0ff" },
-  contessa: { emoji: "🛡️", tint: "#a8e0b4" },
+  duke: { emoji: "👑", tint: "var(--hue-yellow)" },
+  assassin: { emoji: "🗡️", tint: "var(--hue-red)" },
+  captain: { emoji: "⚓", tint: "var(--hue-blue)" },
+  contessa: { emoji: "🛡️", tint: "var(--hue-green)" },
 };
 const ROLES = Object.keys(FACE) as Role[];
 
@@ -152,11 +152,11 @@ function Influence({ hidden, revealed }: { hidden: number; revealed: Role[] }) {
   return (
     <span className="flex items-center gap-0.5">
       {Array.from({ length: hidden }, (_, i) => (
-        <span key={i} className="h-4.5 w-3 rounded-[3px] bg-ink" aria-hidden />
+        <span key={i} className="h-4.5 w-3 bg-[var(--c3)]" aria-hidden />
       ))}
       <span className="sr-only">{t("cp.cards", { n: hidden })}</span>
       {revealed.map((r, i) => (
-        <span key={`r${i}`} role="img" aria-label={`${t("cp.lost")} ${t(`cp.role.${r}`)}`} className="grid h-5 w-5 place-items-center rounded-[4px] text-xs leading-none" style={{ background: FACE[r].tint }}>
+        <span key={`r${i}`} role="img" aria-label={`${t("cp.lost")} ${t(`cp.role.${r}`)}`} className="print grid h-5 w-5 place-items-center text-xs leading-none" style={{ background: FACE[r].tint }}>
           {FACE[r].emoji}
         </span>
       ))}
@@ -222,7 +222,7 @@ function Speech({
       className={cx("flex items-center gap-3", right && "flex-row-reverse")}
     >
       <span className="flex w-16 shrink-0 flex-col items-center gap-1.5 md:w-24 short:w-16!">
-        <Avatar emoji={player?.avatar ?? "🙂"} color={player?.color ?? "#ccc"} size={52} />
+        <Avatar spirit={player?.avatar ?? "craie"} color={player?.color ?? "#ccc"} size={52} />
         <span className="w-full truncate text-center text-sm font-semibold">{you ? t("common.youCap") : player?.name}</span>
       </span>
       <div className={cx("flex min-w-0 flex-1 items-center gap-3 rounded-panel p-3 md:p-4 short:p-2.5!", faded ? "bg-paper/50" : "bg-paper")}>
@@ -249,7 +249,7 @@ function RoleTile({ role, unproven, lost, small }: { role: Role; unproven?: bool
       <span className="text-3xl leading-none md:text-4xl" aria-hidden>{FACE[role].emoji}</span>
       <span className="text-xs font-bold leading-none">{t(`cp.role.${role}`)}</span>
       {unproven && (
-        <span className="pebble absolute -right-2.5 -top-2.5 grid h-7 w-7 place-items-center bg-ink font-bold leading-none text-paper" aria-hidden>?</span>
+        <span className="pebble absolute -right-2.5 -top-2.5 grid h-7 w-7 place-items-center bg-hot leading-none text-night" aria-hidden>?</span>
       )}
     </span>
   );
@@ -297,7 +297,7 @@ function LossCard({ role, lost, player, text }: { role: Role; lost?: boolean; pl
     >
       <span className="relative short:hidden">
         <RoleTile role={role} lost={lost} />
-        {player && <span className="absolute -bottom-2 -left-4"><Avatar emoji={player.avatar} color={player.color} size={30} /></span>}
+        {player && <span className="absolute -bottom-2 -left-4"><Avatar spirit={player.avatar} color={player.color} size={30} /></span>}
       </span>
       <span className={cx("mt-1 text-sm leading-tight", lost && "font-semibold")}>{text}</span>
     </motion.li>
@@ -318,7 +318,7 @@ function LastMoves({ history, short, ...ctx }: Ctx & { history: ComplotsEvent[];
         transition={{ duration: 0.25 }}
         className="flex items-center gap-3 rounded-panel bg-paper px-3 py-2.5 md:px-4 md:py-3"
       >
-        {actor && <Avatar emoji={actor.avatar} color={actor.color} size={36} />}
+        {actor && <Avatar spirit={actor.avatar} color={actor.color} size={36} />}
         <p aria-live="polite" className="min-w-0 flex-1 font-semibold leading-snug md:text-xl">{summary(last, ctx, t)}</p>
       </motion.div>
       {older.length > 0 && (
@@ -334,8 +334,8 @@ function HistoryLine({ event, ...ctx }: Ctx & { event: ComplotsEvent }) {
   const t = useT();
   const actor = ctx.who(subject(event));
   return (
-    <li className="flex items-center gap-2 rounded-control bg-paper/40 px-2.5 py-1.5 text-sm leading-snug">
-      {actor && <Avatar emoji={actor.avatar} color={actor.color} size={22} />}
+    <li className="flex items-center gap-2 rounded-control bg-paper/50 px-2.5 py-1.5 text-sm leading-snug">
+      {actor && <Avatar spirit={actor.avatar} color={actor.color} size={22} />}
       <span className="min-w-0 flex-1">{summary(event, ctx, t)}</span>
     </li>
   );
@@ -351,7 +351,7 @@ function Seats({ game, youId, who }: Ctx) {
         const player = who(p.id);
         if (!player) return null;
         return (
-          <li key={p.id} className={cx("flex min-w-0 flex-col items-center gap-2 rounded-panel bg-paper/40 p-3", !p.alive && "opacity-60")}>
+          <li key={p.id} className={cx("flex min-w-0 flex-col items-center gap-2 rounded-panel bg-paper/50 p-3", !p.alive && "opacity-60")}>
             <span className="flex gap-2">
               {p.revealed.map((r, i) => <RoleTile key={`r${i}`} role={r} lost small={small} />)}
               {Array.from({ length: p.influence }, (_, i) => <CardBack key={i} small={small} />)}
@@ -377,15 +377,15 @@ function SeatRows({ game, youId, who }: Ctx) {
         const player = who(p.id);
         if (!player) return null;
         return (
-          <li key={p.id} className={cx("flex min-w-0 items-center gap-2 rounded-control bg-paper/40 px-2 py-1.5", !p.alive && "opacity-60")}>
-            <Avatar emoji={player.avatar} color={player.color} size={26} dim={!p.alive} />
+          <li key={p.id} className={cx("flex min-w-0 items-center gap-2 rounded-control bg-paper/50 px-2 py-1.5", !p.alive && "opacity-60")}>
+            <Avatar spirit={player.avatar} color={player.color} size={26} dim={!p.alive} />
             <span className="min-w-0">
               <b className={cx("block truncate text-sm leading-tight", !p.alive && "line-through")}>{player.name}</b>
               <span className="mt-1 flex flex-wrap items-center gap-1">
-                {Array.from({ length: p.influence }, (_, i) => <span key={i} className="h-6 w-4 rounded-[4px] bg-ink" aria-hidden />)}
+                {Array.from({ length: p.influence }, (_, i) => <span key={i} className="h-6 w-4 bg-[var(--c3)] outline-2 -outline-offset-2 outline-ink" aria-hidden />)}
                 <span className="sr-only">{t("cp.cards", { n: p.influence })}</span>
                 {p.revealed.map((r, i) => (
-                  <span key={`r${i}`} className="inline-flex h-6 items-center rounded-[4px] px-1.5 text-xs font-semibold" style={{ background: FACE[r].tint }}>
+                  <span key={`r${i}`} className="print inline-flex h-6 items-center px-1.5 text-xs font-semibold" style={{ background: FACE[r].tint }}>
                     {t(`cp.role.${r}`)}
                   </span>
                 ))}
@@ -400,7 +400,7 @@ function SeatRows({ game, youId, who }: Ctx) {
 
 function CardBack({ small }: { small?: boolean }) {
   return (
-    <span className={cx("grid h-20 w-[4.4rem] place-items-center rounded-card bg-ink", !small && "md:h-26 md:w-20")} aria-hidden>
+    <span className={cx("grid h-20 w-[4.4rem] place-items-center bg-[var(--c3)] outline-3 -outline-offset-3 outline-ink", !small && "md:h-26 md:w-20")} aria-hidden>
       <span className="pebble h-8 w-8 bg-table" />
     </span>
   );
@@ -413,7 +413,7 @@ function RolesMemo({ game, compact }: { game: ComplotsView; compact?: boolean })
     <ul className={cx("grid gap-1.5", compact && "mx-auto w-full max-w-2xl grid-cols-2")}>
       {ROLES.map((r) => (
         <li key={r} className={cx("flex items-center overflow-hidden rounded-lg bg-paper", compact ? "gap-2 pr-1.5" : "gap-3 pr-3")}>
-          <span className={cx("grid h-full min-h-15 shrink-0 place-items-center leading-none", compact ? "w-9 text-xl" : "w-13 text-2xl")} style={{ background: FACE[r].tint }} aria-hidden>
+          <span className={cx("print grid h-full min-h-15 shrink-0 place-items-center leading-none", compact ? "w-9 text-xl" : "w-13 text-2xl")} style={{ background: FACE[r].tint }} aria-hidden>
             {FACE[r].emoji}
           </span>
           <span className="min-w-0 flex-1 py-1 leading-tight">
@@ -437,7 +437,7 @@ function Zone({ wide, picking, onPicking, ...ctx }: Ctx & { wide: boolean; picki
   const me = game.players.find((p) => p.id === youId);
   if (!me) return null; // came in mid-game: just watching
   if (!me.alive) {
-    return <p className="mx-auto mb-1 w-full max-w-2xl rounded-panel bg-paper/40 px-4 py-3 text-center font-medium">{t("cp.youAreOut")}</p>;
+    return <p className="mx-auto mb-1 w-full max-w-2xl rounded-panel bg-paper/50 px-4 py-3 text-center font-medium">{t("cp.youAreOut")}</p>;
   }
   if (game.youMustLose) return <LoseCard game={game} />;
 
@@ -488,7 +488,7 @@ function RoleCard({ role, big, lost, selected, onClick }: { role: Role; big: boo
         "piece relative flex w-full min-w-0 rounded-card",
         big ? "h-[clamp(9.5rem,25dvh,16rem)] flex-col p-1.5 text-center" : "min-h-12 items-center gap-2 px-2.5 text-left",
         lost && "opacity-55",
-        selected && "outline-3 outline-ink"
+        selected && "outline-3 outline-hot"
       )}
       style={{ background: tint }}
     >
@@ -644,11 +644,11 @@ function ActPanel({
               onClick={() => setTarget(p.id)}
               className={cx(
                 "flex min-h-12 min-w-0 items-center gap-2 rounded-control px-2 py-1 text-left ring-inset transition",
-                target === p.id ? "ring-3 ring-ink" : "ring-1 ring-line",
+                target === p.id ? "ring-3 ring-hot" : "ring-1 ring-line",
                 !can(p) && "opacity-55"
               )}
             >
-              <Avatar emoji={p.player?.avatar ?? "🙂"} color={p.player?.color ?? "#ccc"} size={28} />
+              <Avatar spirit={p.player?.avatar ?? "craie"} color={p.player?.color ?? "#ccc"} size={28} />
               <span className="min-w-0">
                 <span className="block truncate text-sm font-semibold">{p.player?.name}</span>
                 {can(p) ? (
@@ -682,7 +682,7 @@ function Reactions({ game, youId, nameOf }: Ctx) {
       .filter((x) => x.alive && x.id !== speaker && x.id !== youId && !game.passed.includes(x.id) && (!p.proven || game.phase === "blockReact" || x.id === p.targetId))
       .map((x) => nameOf(x.id));
     return (
-      <div className="rounded-panel bg-paper/40 px-4 py-3 text-center">
+      <div className="rounded-panel bg-paper/50 px-4 py-3 text-center">
         {game.passed.includes(youId ?? "") && <p className="font-semibold">{t("cp.youPassed")}</p>}
         {waiting.length > 0 && <p className="text-sm leading-snug">{t("cp.waitingOn", { names: joinNames(waiting, t("cp.and")) })}</p>}
       </div>

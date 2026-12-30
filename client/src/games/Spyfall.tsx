@@ -79,8 +79,8 @@ function Questions({
   const canPass = asking || room.hostId === youId;
   const failed = useRecentFailure(game);
 
-  const voteButton = (className: string) => (
-    <Button variant="secondary" className={cx("shrink-0 short:!px-3", className)} disabled={!game.canCallVote} onClick={() => setCalling(true)}>
+  const voteButton = (
+    <Button variant="secondary" className="w-full shrink-0 short:!px-3" disabled={!game.canCallVote} onClick={() => setCalling(true)}>
       {game.canCallVote ? <><span aria-hidden>🚨</span> {t("sf.callVote")}</> : t("sf.voteUsed")}
     </Button>
   );
@@ -125,7 +125,7 @@ function Questions({
               }}
             >
               {/* Next to the card when there's room, else in the bottom bar. */}
-              {voteButton("hidden flex-1 md:flex short:sm:flex")}
+              <div className="hidden flex-1 md:block short:sm:block">{voteButton}</div>
             </SecretCard>
           </div>
         )}
@@ -159,7 +159,7 @@ function Questions({
                 { value: "places", label: t("sf.tabPlaces") },
               ]}
             />
-            {voteButton("")}
+            <div className="shrink-0">{voteButton}</div>
           </>
         ) : null}
       </div>
@@ -233,7 +233,7 @@ const FACE = "flex w-full flex-col items-center justify-center gap-4 rounded-pan
 function CardBack() {
   const t = useT();
   return (
-    <span className={cx(FACE, "bg-ink text-paper")}>
+    <span className={cx(FACE, "bg-ink text-night")}>
       <span className="pebble-a grid h-36 w-40 place-items-center bg-table text-7xl leading-none text-ink short:h-20 short:w-24 short:text-4xl" aria-hidden>
         🔎
       </span>
@@ -250,7 +250,7 @@ function PlaceFace({ game }: { game: SpyfallView }) {
         <span className="text-8xl leading-none short:text-5xl" aria-hidden>{picture(game.location)}</span>
         <span className="text-balance font-display text-4xl leading-none short:text-2xl">{game.location}</span>
       </span>
-      <span className="bg-ink px-4 py-3.5 text-lg font-bold leading-tight text-paper short:py-2">{t("sf.youAre", { role: game.role ?? "" })}</span>
+      <span className="bg-ink px-4 py-3.5 text-lg leading-tight text-night short:py-2">{t("sf.youAre", { role: game.role ?? "" })}</span>
     </span>
   );
 }
@@ -259,7 +259,7 @@ function PlaceFace({ game }: { game: SpyfallView }) {
 function SpyFace() {
   const t = useT();
   return (
-    <span className={cx(FACE, "relative overflow-hidden bg-ink text-paper")}>
+    <span className={cx(FACE, "relative overflow-hidden bg-ink text-night")}>
       <motion.span
         aria-hidden
         className="pebble-b grid h-32 w-36 place-items-center bg-bad text-7xl leading-none short:h-14 short:w-16 short:text-4xl"
@@ -302,7 +302,7 @@ function Places({
               onClick={() => onTap?.(i)}
               className={cx(
                 "flex w-full flex-col items-center justify-center gap-1 rounded-card px-1 text-center text-xs font-semibold leading-tight transition disabled:cursor-default xs:text-[0.8125rem] md:text-sm lg:text-base lg:leading-tight",
-                on ? "bg-ink text-paper" : off ? "bg-paper/40 line-through decoration-2" : "piece"
+                on ? "bg-ink text-night" : off ? "bg-paper/50 line-through decoration-2" : "piece"
               )}
             >
               <span className={cx("hidden text-2xl leading-none lg:block", off && "opacity-50")} aria-hidden>{picture(place)}</span>
@@ -365,9 +365,9 @@ function Vote({ game, players }: { game: SpyfallView; players: Players }) {
                 whileTap={{ scale: 0.95 }}
                 animate={{ y: mine ? -4 : 0 }}
                 onClick={() => gameAction({ type: "vote", playerId: id })}
-                className={cx("flex w-full min-w-0 flex-col items-center justify-center gap-2 rounded-panel p-2", mine ? "bg-ink text-paper" : "piece")}
+                className={cx("flex w-full min-w-0 flex-col items-center justify-center gap-2 rounded-panel p-2", mine ? "bg-ink text-night" : "piece")}
               >
-                <Avatar emoji={p.avatar} color={p.color} size={48} dim={!p.connected} />
+                <Avatar spirit={p.avatar} color={p.color} size={48} dim={!p.connected} />
                 <span className="w-full truncate text-center font-semibold sm:text-lg">{p.name}</span>
               </motion.button>
             </li>
@@ -415,7 +415,7 @@ function LastChance({ game, players }: { game: SpyfallView; players: Players }) 
             animate={{ scale: 1, rotate: 0 }}
             transition={{ type: "spring", stiffness: 260, damping: 14 }}
           >
-            <Avatar emoji={spy.avatar} color={spy.color} size={132} />
+            <Avatar spirit={spy.avatar} color={spy.color} size={132} />
             <span className="absolute -bottom-2 -right-3 text-6xl leading-none" aria-hidden>🕶️</span>
           </motion.span>
         )}

@@ -22,11 +22,11 @@ const FLY = { type: "spring", stiffness: 300, damping: 30 } as const;
 
 /** Printed like the real ones: one colour per band of values. */
 function face(v: number): string {
-  if (v < 0) return "bg-[#4a2fa8] text-white";
-  if (v === 0) return "bg-[#dff3ff] text-ink";
-  if (v <= 4) return "bg-[#6fd07c] text-ink";
-  if (v <= 8) return "bg-[#ffd84d] text-ink";
-  return "bg-[#cf2436] text-white";
+  if (v < 0) return "print bg-[var(--hue-violet)] text-ink";
+  if (v === 0) return "print bg-[var(--hue-blue)] text-ink";
+  if (v <= 4) return "print bg-[var(--hue-green)] text-ink";
+  if (v <= 8) return "print bg-[var(--hue-yellow)] text-ink";
+  return "print bg-[var(--hue-red)] text-ink";
 }
 
 const CUTS = ["pebble-a", "pebble-b", "pebble-c"];
@@ -34,9 +34,9 @@ const CUTS = ["pebble-a", "pebble-b", "pebble-c"];
 /** One card. `value` null = face down: a pale pebble on ink. */
 function Card({ value, width, seed = 0 }: { value: number | null; width: number; seed?: number }) {
   const big = width >= 32;
-  const box = { width, height: width * RATIO, borderRadius: Math.max(4, width * 0.13) };
+  const box = { width, height: width * RATIO };
   const side = "absolute inset-0 grid place-items-center overflow-hidden [backface-visibility:hidden]";
-  const edge = big ? { border: `${Math.max(2, width * 0.045)}px solid #fff` } : {};
+  const edge = big ? { border: `${Math.max(2, width * 0.045)}px solid var(--c5)` } : {};
   return (
     <span className="relative block [perspective:600px]" style={{ width: box.width, height: box.height }}>
       <motion.span
@@ -46,8 +46,8 @@ function Card({ value, width, seed = 0 }: { value: number | null; width: number;
         transition={{ type: "spring", stiffness: 260, damping: 26 }}
       >
         <span
-          className={cx(side, value != null && face(value), big && "shadow-[0_3px_0_0_rgb(20_32_58/.24)]")}
-          style={{ borderRadius: box.borderRadius, ...edge }}
+          className={cx(side, value != null && face(value), big && "shadow-[0_3px_0_0_var(--c0)]")}
+          style={{ ...edge }}
         >
           <span
             className={cx("leading-none tabular-nums", width >= 38 ? "font-display" : "font-extrabold")}
@@ -63,11 +63,11 @@ function Card({ value, width, seed = 0 }: { value: number | null; width: number;
           )}
         </span>
         <span
-          className={cx(side, "bg-ink [transform:rotateY(180deg)]", big && "shadow-[0_3px_0_0_rgb(20_32_58/.24)]")}
-          style={{ borderRadius: box.borderRadius, ...edge }}
+          className={cx(side, "bg-[var(--c3)] [transform:rotateY(180deg)]", big && "shadow-[0_3px_0_0_var(--c0)]")}
+          style={{ ...edge }}
         >
           <span
-            className={cx("block bg-[#cfe9fa]", CUTS[seed % 3])}
+            className={cx("block bg-[var(--c4)]", CUTS[seed % 3])}
             style={{ width: "46%", height: "36%", transform: `rotate(${(seed * 47) % 90}deg)` }}
           />
         </span>
@@ -79,7 +79,7 @@ function Card({ value, width, seed = 0 }: { value: number | null; width: number;
 const Slot = ({ width }: { width: number }) => (
   <span
     className="block border-2 border-dashed border-ink/30"
-    style={{ width, height: width * RATIO, borderRadius: Math.max(4, width * 0.13) }}
+    style={{ width, height: width * RATIO }}
   />
 );
 
@@ -151,10 +151,9 @@ function Grid({
                       : {})}
                     className={cx(
                       "relative block transition-transform",
-                      tap && "outline-2 outline-offset-1 outline-ink active:scale-95",
-                      landed && !tap && "z-10 outline-2 outline-ink"
+                      tap && "outline-2 outline-offset-1 outline-hot active:scale-95",
+                      landed && !tap && "z-10 outline-2 outline-hot"
                     )}
-                    style={{ borderRadius: Math.max(4, width * 0.13) }}
                   >
                     <motion.span
                       key={landed && move?.fly ? `fly-${move.seq}` : "still"}
@@ -170,13 +169,13 @@ function Grid({
               {captions ? (
                 <span className="flex h-5 items-center justify-center whitespace-nowrap text-xs font-semibold" style={{ marginTop: 4 - gap / 2 }}>
                   {need != null && (
-                    <span className={cx("rounded-full px-1.5 py-0.5 leading-none", clears ? "bg-ink text-paper" : "bg-paper/60")}>
+                    <span className={cx(" px-1.5 py-0.5 leading-none", clears ? "bg-ink text-night" : "bg-paper/60")}>
                       {clears ? t("sk.clears") : t(width < 64 ? "sk.needShort" : "sk.need", { card: need })}
                     </span>
                   )}
                 </span>
               ) : (
-                <span className={cx("h-[3px] rounded-full", need != null && "bg-ink")} />
+                <span className={cx("h-[3px] ", need != null && "bg-ink")} />
               )}
             </motion.div>
           );
@@ -308,10 +307,10 @@ function Opponents({
               type="button"
               aria-label={t("sk.zoom", { name: info?.name ?? "" })}
               onClick={() => onZoom(p.id)}
-              className={cx("block rounded-control p-1.5 text-left transition-colors", active ? "bg-paper" : "bg-paper/40")}
+              className={cx("block rounded-control p-1.5 text-left transition-colors", active ? "bg-paper" : "bg-paper/50")}
             >
               <span className="mb-1.5 flex items-center gap-2 pl-0.5">
-                {info && <Avatar emoji={info.avatar} color={info.color} size={24} ring={active} dim={!info.connected} />}
+                {info && <Avatar spirit={info.avatar} color={info.color} size={24} ring={active} dim={!info.connected} />}
                 <span className="text-sm leading-tight">
                   <span className="block truncate font-semibold" style={{ width: COLS * cell - 26 }}>{info?.name}</span>
                   <span className="block whitespace-nowrap tabular-nums">
@@ -348,8 +347,8 @@ function Pile({ label, onClick, strong, children, ariaLabel }: {
       {children}
       <span
         className={cx(
-          "whitespace-nowrap rounded-full px-2.5 py-1 text-sm font-semibold leading-none",
-          onClick ? (strong ? "bg-ink text-paper" : "bg-paper") : ""
+          "whitespace-nowrap  px-2.5 py-1 text-sm font-semibold leading-none",
+          onClick ? (strong ? "bg-ink text-night" : "bg-paper") : ""
         )}
       >
         {label}
@@ -394,7 +393,7 @@ function Piles({
       {width > 0 && (
         <div className="absolute inset-0 flex items-center justify-center" style={{ gap: Math.min(28, width * 0.05) }}>
           <Pile label={onDeck ? t("sk.draw") : `${t("sk.deck")} ${deckCount}`} onClick={onDeck} strong={strongDeck}>
-            <span className={cx("relative rounded-card", onDeck && strongDeck && "outline-3 outline-offset-2 outline-ink")}>
+            <span className={cx("relative rounded-card", onDeck && strongDeck && "outline-3 outline-offset-2 outline-hot")}>
               <Card value={null} width={small} seed={1} />
             </span>
           </Pile>
@@ -427,7 +426,7 @@ function Piles({
                 initial={thrown ? undefined : { opacity: 0, y: -14 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={FLY}
-                className={cx("relative z-10 block rounded-card", onDiscard && "outline-3 outline-offset-2 outline-ink")}
+                className={cx("relative z-10 block rounded-card", onDiscard && "outline-3 outline-offset-2 outline-hot")}
               >
                 <Card value={discard} width={small} />
               </motion.span>
@@ -630,7 +629,7 @@ export function Skyjo({ room }: { room: RoomState }) {
             initial={{ opacity: 0, scale: 0.9 }}
             animate={{ opacity: 1, scale: 1 }}
             transition={FLY}
-            className="mb-2 rounded-control bg-bad px-4 py-1.5 text-center font-semibold leading-tight text-white"
+            className="mb-2 rounded-control bg-bad px-4 py-1.5 text-center font-semibold leading-tight text-night"
           >
             {game.closerId === youId ? t("sk.lastTurnYou") : t("sk.lastTurnBy", { name: name(game.closerId) })}
           </motion.p>

@@ -1,8 +1,10 @@
 import { useState } from "react";
-import type { GameId } from "@shared";
+import { SPIRITS, type GameId } from "@shared";
 import { Avatar, Button, TextField, cx } from "@/components/primitives";
 import { Sheet } from "@/components/Sheet";
-import { AVATARS, COLORS } from "@/lib/session";
+import { COLORS } from "@/lib/session";
+import { playSound } from "@/lib/sound";
+import { SHAPES } from "@/pixel/spirits";
 import { useStore } from "@/lib/store";
 import { useT } from "@/lib/useT";
 
@@ -53,9 +55,9 @@ function Form({ flow }: { flow: Flow }) {
       className="flex flex-col gap-5"
     >
       <div className="flex items-end gap-4 pt-2">
-        <Avatar emoji={avatar} color={color} size={76} ring />
+        <Avatar spirit={avatar} color={color} size={80} />
         <label className="min-w-0 flex-1">
-          <span className="mb-1.5 block font-semibold">{t("join.name")}</span>
+          <span className="mb-1 block">{t("join.name")}</span>
           <TextField
             autoFocus={!identity.name}
             value={name}
@@ -72,19 +74,22 @@ function Form({ flow }: { flow: Flow }) {
       </div>
 
       <fieldset>
-        <legend className="sr-only">{t("join.avatar")}</legend>
-        <div className="grid grid-cols-8 gap-1">
-          {AVATARS.map((a) => (
+        <legend className="mb-2">{t("join.pick")}</legend>
+        <div className="grid grid-cols-8 gap-x-1 gap-y-1.5 max-xs:grid-cols-6">
+          {SPIRITS.map((a) => (
             <button
               key={a}
               type="button"
-              onClick={() => setAvatar(a)}
-              aria-label={a}
+              onClick={() => {
+                setAvatar(a);
+                playSound("spirit", { n: SHAPES[a].note });
+              }}
+              aria-label={t(`spirit.${a}`)}
+              title={t(`spirit.${a}`)}
               aria-pressed={a === avatar}
-              className={cx("pebble grid aspect-square place-items-center text-2xl transition", a !== avatar && "hover:bg-ink/8")}
-              style={a === avatar ? { background: color } : undefined}
+              className={cx("grid min-h-11 place-items-center", a === avatar ? "outline-3 outline-hot" : "opacity-85 hover:opacity-100")}
             >
-              {a}
+              <Avatar spirit={a} color={a === avatar ? color : "#8d829c"} size={42} />
             </button>
           ))}
         </div>
@@ -100,19 +105,16 @@ function Form({ flow }: { flow: Flow }) {
               onClick={() => setColor(c)}
               aria-label={t("join.color")}
               aria-pressed={c === color}
-              className="grid aspect-square place-items-center p-1"
+              className="grid min-h-11 place-items-center"
             >
-              <span
-                className="pebble grid h-full w-full place-items-center text-ink"
-                style={{ background: c, boxShadow: c === color ? "0 0 0 3px var(--color-ink)" : undefined }}
-              />
+              <span className={cx("h-8 w-8 max-w-full", c === color && "outline-3 outline-offset-3 outline-hot")} style={{ background: c }} />
             </button>
           ))}
         </div>
       </fieldset>
 
       {error && (
-        <p role="alert" className="rounded-control bg-bad px-4 py-2.5 font-medium text-white">
+        <p role="alert" className="bg-bad px-4 py-2.5 text-night">
           {error}
         </p>
       )}

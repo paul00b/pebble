@@ -4,7 +4,8 @@ import { Confetti } from "./Confetti";
 import { playSound } from "@/lib/sound";
 import { useStore } from "@/lib/store";
 
-const COLORS = ["#ffffff", "#14203a", "#ffe066", "#ff8f66", "#2459d6", "#d8324a"];
+/** Embers and bone, whatever the palette. */
+const COLORS = ["var(--c5)", "var(--c8)", "var(--c7)", "var(--c4)"];
 
 /** A radial confetti pop centered on a point - used for click/tap bursts.
  *  Pass `color` to tint roughly half the pieces with that player's color. */
@@ -29,9 +30,8 @@ export function ConfettiBurst({
           dx: Math.cos(angle) * dist,
           dy: Math.sin(angle) * dist,
           drop: 100 + Math.random() * 220, // gravity pulls the pieces down after the pop
-          rotate: Math.random() * 720 - 360,
           color: color && i % 2 === 0 ? color : COLORS[i % COLORS.length],
-          size: 6 + Math.random() * 7,
+          size: 3 * (2 + Math.floor(Math.random() * 3)),
           duration: 1.0 + Math.random() * 0.7,
         };
       }),
@@ -43,19 +43,17 @@ export function ConfettiBurst({
       {pieces.map((p) => (
         <motion.span
           key={p.id}
-          initial={{ x: 0, y: 0, opacity: 1, rotate: 0 }}
+          initial={{ x: 0, y: 0, opacity: 1 }}
           animate={{
             x: [0, p.dx * 0.7, p.dx],
             y: [0, p.dy, p.dy + p.drop],
             opacity: [1, 1, 0],
-            rotate: [0, p.rotate * 0.5, p.rotate],
           }}
           transition={{ duration: p.duration, ease: "easeOut", times: [0, 0.35, 1] }}
           style={{
             position: "absolute",
             width: p.size,
-            height: p.size * 1.4,
-            borderRadius: 2,
+            height: p.size,
             background: p.color,
           }}
         />

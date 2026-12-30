@@ -39,11 +39,11 @@ export function RoomCodePill({ code }: { code: string }) {
       type="button"
       onClick={invite}
       aria-label={`${t("lobby.invite")} (${code})`}
-      className="flex min-h-11 items-center gap-2.5 rounded-control bg-paper pl-3.5 pr-3 transition hover:ring-2 hover:ring-ink"
+      className="slab flex min-h-10 items-center gap-2.5 pl-3 pr-3 [--bg:var(--c3)] [--shine:12%]"
     >
-      <span className="font-display text-xl leading-none tracking-[0.12em]">{code}</span>
-      <span className="flex items-center gap-1.5 border-l border-line pl-2.5 text-sm font-medium">
-        <Icon name={copied ? "check" : "share"} size={16} />
+      <span className="text-2xl leading-none tracking-[0.12em]">{code}</span>
+      <span className="flex items-center gap-1.5 border-l-3 border-ink/25 pl-2.5">
+        <Icon name={copied ? "check" : "share"} size={16.5} />
         <span aria-live="polite">{copied ? t("lobby.copied") : t("lobby.invite")}</span>
       </span>
     </button>

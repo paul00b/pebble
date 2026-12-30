@@ -1,10 +1,11 @@
 // Explicit re-exports (not `export *`) so Node's ESM loader can statically
 // detect every named export when the server runs the TS sources via tsx.
-export { GAMES, gameById } from "./types";
+export { GAMES, gameById, SPIRITS, toSpirit } from "./types";
 export type {
   GameId,
   RoomPhase,
   Player,
+  SpiritId,
   GameMeta,
   ChatMessage,
   RoomState,

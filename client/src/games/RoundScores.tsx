@@ -58,7 +58,7 @@ export function RoundScores({
                 <tr key={p.id} className="tabular-nums [&>td]:border-t [&>td]:border-line [&>td]:py-1">
                   <td>
                     <span className="flex min-h-8 items-center gap-2.5">
-                      <Avatar emoji={p.avatar} color={p.color} size={28} />
+                      <Avatar spirit={p.avatar} color={p.color} size={28} />
                       <span className="min-w-0">
                         <span className="block max-w-[10rem] truncate font-semibold leading-tight">
                           {p.id === youId ? t("common.youCap") : p.name}

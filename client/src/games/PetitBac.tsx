@@ -381,7 +381,7 @@ function AnswerLine({
         </span>
         <span className="flex shrink-0 flex-col items-end gap-1 pr-3">
           {!locked && (
-            <span className={cx("rounded-full px-3 py-1.5 text-sm font-semibold leading-none", voted ? "bg-ink text-paper" : "ring-1 ring-inset ring-ink/40")}>
+            <span className={cx(" px-3 py-1.5 text-sm font-semibold leading-none", voted ? "bg-ink text-night" : "ring-1 ring-inset ring-ink/40")}>
               {t(`pb.${a.letterOk ? "wrong" : "save"}${voted ? "On" : ""}`)}
             </span>
           )}
@@ -401,7 +401,7 @@ function Faces({ list, size, max = 12 }: { list: Player[]; size: number; max?: n
   return (
     <span className={cx("flex flex-wrap items-center gap-1", list.length < 4 && "shrink-0")} role="img" aria-label={list.map((p) => p.name).join(", ")}>
       {list.slice(0, max).map((p) => (
-        <Avatar key={p.id} emoji={p.avatar} color={p.color} size={size} />
+        <Avatar key={p.id} spirit={p.avatar} color={p.color} size={size} />
       ))}
     </span>
   );
@@ -480,7 +480,7 @@ function Reveal({ room, game, players }: Props) {
               >
                 <span className="w-12 shrink-0 text-center text-lg font-bold tabular-nums">{rank}</span>
                 <span className="flex min-w-0 flex-1 items-center gap-2.5 pl-4">
-                  <Avatar emoji={p.avatar} color={p.color} size={26} />
+                  <Avatar spirit={p.avatar} color={p.color} size={26} />
                   <span className="truncate font-semibold">{p.id === youId ? t("common.youCap") : p.name}</span>
                 </span>
                 <span className="shrink-0 px-3 font-semibold tabular-nums text-bad">+{gains[p.id] ?? 0}</span>

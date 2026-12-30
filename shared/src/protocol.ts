@@ -2,7 +2,7 @@
 // Typed event maps so the client and server can never disagree on the wire
 // format. Import these into `io<...>()` (server) and `Socket<...>()` (client).
 
-import type { GameId, RoomState } from "./types";
+import type { GameId, RoomState, SpiritId } from "./types";
 import type { DrawOp, GameAction, Language, SandboxOp } from "./games";
 
 /** Patch to a single game's host-configured rules. */
@@ -19,7 +19,7 @@ export interface PlayerIdentity {
    *  server never sends it to anyone: other players only see `Player.id`. */
   sessionId: string;
   name: string;
-  avatar: string;
+  avatar: SpiritId;
   color: string;
 }
 

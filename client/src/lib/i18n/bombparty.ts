@@ -1,10 +1,13 @@
 import type { Strings } from "./types";
 
 const en: Strings = {
-  "bomb.yourTurn": "Your turn: a word with {prompt}",
-  "bomb.theirTurn": "{name} needs a word with {prompt}",
+  "bomb.yourTurn": "YOUR TURN!",
+  "bomb.wordWith": "A word with",
+  "bomb.theirTurn": "{name} is playing",
+  "bomb.next": "You're next!",
+  "bomb.title": "YOUR TURN!",
   "bomb.placeholder": "Your word",
-  "bomb.wait": "Your turn is coming",
+  "bomb.wait": "Wait for your turn",
   "bomb.watching": "You're out. Enjoy the show!",
   "bomb.why.short": "Too short: 3 letters at least",
   "bomb.why.syllable": "{prompt} isn't in “{word}”",
@@ -25,10 +28,13 @@ const en: Strings = {
 };
 
 const fr: Strings = {
-  "bomb.yourTurn": "À toi : un mot avec {prompt}",
-  "bomb.theirTurn": "{name} cherche un mot avec {prompt}",
+  "bomb.yourTurn": "À TOI DE JOUER !",
+  "bomb.wordWith": "Un mot avec",
+  "bomb.theirTurn": "Au tour de {name}",
+  "bomb.next": "C'est bientôt à toi !",
+  "bomb.title": "À TOI !",
   "bomb.placeholder": "Ton mot",
-  "bomb.wait": "Ton tour arrive",
+  "bomb.wait": "Attends ton tour",
   "bomb.watching": "Tu as sauté. Profite du spectacle !",
   "bomb.why.short": "Trop court : 3 lettres minimum",
   "bomb.why.syllable": "Pas de {prompt} dans « {word} »",

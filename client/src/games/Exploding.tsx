@@ -14,16 +14,16 @@ import type { ExplodingCard, ExplodingEvent, ExplodingView, Player, RoomState } 
 type T = ReturnType<typeof useT>;
 
 /* ── The printed card ───────────────────────────────────────────────────── */
-const CAT = "#fff0d2";
+const CAT = "var(--hue-sand)";
 const PRINT: Record<ExplodingCard, { emoji: string; fill: string }> = {
-  ek: { emoji: "🙀", fill: "#cf2436" },
-  defuse: { emoji: "✂️", fill: "#8fdc8a" },
-  attack: { emoji: "💢", fill: "#ff8a80" },
-  skip: { emoji: "⏭️", fill: "#8ccbff" },
-  favor: { emoji: "🤲", fill: "#ffdf5d" },
-  shuffle: { emoji: "🔀", fill: "#cdb2ff" },
-  future: { emoji: "🔮", fill: "#ffb8dd" },
-  nope: { emoji: "🚫", fill: "#ffffff" },
+  ek: { emoji: "🙀", fill: "var(--hue-red)" },
+  defuse: { emoji: "✂️", fill: "var(--hue-green)" },
+  attack: { emoji: "💢", fill: "var(--hue-red)" },
+  skip: { emoji: "⏭️", fill: "var(--hue-blue)" },
+  favor: { emoji: "🤲", fill: "var(--hue-yellow)" },
+  shuffle: { emoji: "🔀", fill: "var(--hue-violet)" },
+  future: { emoji: "🔮", fill: "var(--hue-pink)" },
+  nope: { emoji: "🚫", fill: "var(--c5)" },
   tacocat: { emoji: "🌮", fill: CAT },
   cattermelon: { emoji: "🍉", fill: CAT },
   potatocat: { emoji: "🥔", fill: CAT },
@@ -47,7 +47,7 @@ function Face({ card, w, t }: { card: ExplodingCard; w: number; t: T }) {
   return (
     <span
       className="piece relative flex flex-col overflow-hidden text-center"
-      style={{ width: w, height: w * RATIO, borderRadius: w * 0.11, background: fill }}
+      style={{ width: w, height: w * RATIO, background: fill }}
     >
       {!small && <span className="absolute leading-none" style={{ left: w * 0.06, top: w * 0.07, fontSize: w * 0.2 }} aria-hidden>{emoji}</span>}
       {isCat(card) && !small && <span className="absolute leading-none" style={{ right: w * 0.06, top: w * 0.07, fontSize: w * 0.2 }} aria-hidden>🐱</span>}
@@ -66,7 +66,7 @@ function Face({ card, w, t }: { card: ExplodingCard; w: number; t: T }) {
 
 function Back({ w }: { w: number }) {
   return (
-    <span className="grid place-items-center bg-ink" style={{ width: w, height: w * RATIO, borderRadius: w * 0.11, boxShadow: "inset 0 0 0 3px #fff, 0 3px 0 0 rgb(20 32 58 / .35)" }}>
+    <span className="grid place-items-center bg-[var(--c3)]" style={{ width: w, height: w * RATIO, boxShadow: "inset 0 0 0 3px var(--c5), 0 3px 0 0 var(--c0)" }}>
       <span className="pebble-b grid -rotate-12 place-items-center bg-table leading-none" style={{ width: w * 0.62, height: w * 0.56, fontSize: w * 0.32 }}>🐾</span>
     </span>
   );
@@ -334,7 +334,7 @@ function Table({ game, players, youId, t, boom }: Shared & { boom: ExplodingEven
               onClick={() => pickTarget(p.id)}
               className="min-w-0 justify-start! gap-1.5! px-1.5! text-left! sm:px-3!"
             >
-              <Avatar emoji={players[p.id].avatar} color={players[p.id].color} size={28} />
+              <Avatar spirit={players[p.id].avatar} color={players[p.id].color} size={28} />
               <span className="min-w-0">
                 <span className="block truncate text-sm font-semibold">{name(p.id)}</span>
                 <span className="block whitespace-nowrap text-sm leading-tight">{t(p.handCount === 1 ? "ek.card1" : "ek.cards", { n: p.handCount })}</span>
@@ -367,7 +367,7 @@ function Table({ game, players, youId, t, boom }: Shared & { boom: ExplodingEven
       </div>
 
       <div className="mt-1 flex flex-1 flex-col gap-1 short:mt-0 short:flex-row short:gap-3">
-        <section className={cx("relative flex-1 overflow-hidden rounded-panel bg-paper/40", game.youMustInsert ? "min-h-64" : "min-h-44")}>
+        <section className={cx("relative flex-1 overflow-hidden rounded-panel bg-paper/50", game.youMustInsert ? "min-h-64" : "min-h-44")}>
           {game.youMustInsert && !boom ? (
             <HideKitten game={game} players={players} youId={youId} onPick={(index) => gameAction({ type: "insert", index })} t={t} />
           ) : game.phase === "insert" && !boom ? (
@@ -409,8 +409,7 @@ function Table({ game, players, youId, t, boom }: Shared & { boom: ExplodingEven
                         animate={{ y: up ? -10 : 0, opacity: 1 }}
                         whileHover={{ y: up ? -10 : -5 }}
                         transition={{ type: "spring", stiffness: 420, damping: 30 }}
-                        className={cx("relative block", up && "z-10 outline-3 outline-ink")}
-                        style={{ borderRadius: cardWidth * 0.11 }}
+                        className={cx("relative block", up && "z-10 outline-3 outline-hot")}
                       >
                         <Face card={h.card} w={cardWidth} t={t} />
                       </motion.button>
@@ -540,7 +539,6 @@ function Board({
                 whileHover={canDraw ? { y: -4 } : undefined}
                 whileTap={canDraw ? { scale: 0.96 } : undefined}
                 className="relative block"
-                style={{ borderRadius: w * 0.11 }}
               >
                 {Array.from({ length: layers }, (_, i) => (
                   <span key={i} className={i === layers - 1 ? "relative block" : "absolute"} style={{ left: (layers - 1 - i) * 3, top: (layers - 1 - i) * 3 }}>
@@ -603,7 +601,7 @@ function Board({
                         animate={{ scale: 1, opacity: 1, rotate: -14 }}
                         exit={{ opacity: 0 }}
                         transition={{ type: "spring", stiffness: 500, damping: 22 }}
-                        className="absolute left-1/2 top-1/3 -ml-[4.2rem] grid w-[8.4rem] place-items-center rounded-control border-3 border-paper bg-bad py-2 font-display text-3xl leading-none text-white"
+                        className="absolute left-1/2 top-1/3 -ml-[4.2rem] grid w-[8.4rem] place-items-center rounded-control border-3 border-paper bg-bad py-2 font-display text-3xl leading-none text-night"
                       >
                         {t("ek.stamp")}
                       </motion.span>
@@ -642,7 +640,7 @@ function CutKitten({ w }: { w: number }) {
       animate={{ x: top ? w * 0.04 : -w * 0.04, y: top ? -w * 0.06 : w * 0.06, rotate: top ? 4 : -4 }}
       transition={{ delay: 0.45, duration: 0.25 }}
     >
-      <span className="grid h-full w-full place-items-center leading-none" style={{ background: PRINT.ek.fill, borderRadius: w * 0.11, fontSize: w * 0.6 }}>🙀</span>
+      <span className="print grid h-full w-full place-items-center leading-none" style={{ background: PRINT.ek.fill, fontSize: w * 0.6 }}>🙀</span>
     </motion.span>
   );
   return (
@@ -665,7 +663,7 @@ function CutKitten({ w }: { w: number }) {
 function Saved({ who, t }: { who: string; t: T }) {
   const zone = useSize<HTMLDivElement>();
   return (
-    <div ref={zone.ref} className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-[#8fdc8a] p-3 text-center">
+    <div ref={zone.ref} className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-[var(--hue-green)] p-3 text-center">
       <CutKitten w={Math.max(48, Math.min(170, (zone.height - 120) / RATIO))} />
       <div>
         <h2 className="text-balance font-display text-2xl leading-none sm:text-4xl">{t("ek.savedOther", { name: who })}</h2>
@@ -698,7 +696,7 @@ function HideKitten({
   const spot = "piece flex min-h-14 min-w-0 flex-col items-center justify-center gap-0.5 rounded-control px-1 py-1.5 text-center leading-tight short:min-h-12";
 
   return (
-    <div className="absolute inset-0 flex flex-col justify-center gap-4 overflow-y-auto bg-[#8fdc8a] p-3 sm:gap-5 sm:p-6">
+    <div className="absolute inset-0 flex flex-col justify-center gap-4 overflow-y-auto bg-[var(--hue-green)] p-3 sm:gap-5 sm:p-6">
       <div className="flex shrink-0 items-center justify-center gap-4 text-center short:hidden">
         <CutKitten w={64} />
         <div className="text-left">
@@ -717,7 +715,7 @@ function HideKitten({
           >
             <span className="font-bold">{k === 0 ? t("ek.insTop") : t(`ek.nth.${k + 1}`)}</span>
             <span className="flex max-w-full items-center gap-1 text-sm">
-              <span aria-hidden>{players[draws[k]]?.avatar}</span>
+              {players[draws[k]] && <Avatar spirit={players[draws[k]].avatar} color={players[draws[k]].color} size={20} />}
               <span className="truncate">{draws[k] === youId ? t("common.youCap") : players[draws[k]]?.name}</span>
             </span>
           </motion.button>
@@ -741,7 +739,7 @@ function Boom({ who, you, t }: { who?: Player; you: boolean; t: T }) {
   return (
     <motion.div
       role="alert"
-      className="pointer-events-none absolute inset-0 z-10 grid place-items-center overflow-hidden bg-ink text-paper"
+      className="pointer-events-none absolute inset-0 z-10 grid place-items-center overflow-hidden bg-ink text-night"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
@@ -758,7 +756,7 @@ function Boom({ who, you, t }: { who?: Player; you: boolean; t: T }) {
         🙀
       </motion.span>
       {/* the blast */}
-      {["#cf2436", "#ffffff", "#ffe066"].map((c, i) => (
+      {["var(--hue-red)", "var(--c5)", "var(--hue-yellow)"].map((c, i) => (
         <motion.svg
           key={c}
           viewBox="0 0 100 100"
@@ -779,7 +777,7 @@ function Boom({ who, you, t }: { who?: Player; you: boolean; t: T }) {
       >
         <span className="font-display text-6xl leading-none sm:text-8xl short:text-5xl">{t("ek.boom")}</span>
         <span className="flex items-center gap-2 text-balance rounded-control bg-paper px-3 py-1.5 font-semibold leading-tight sm:text-xl">
-          {who && <Avatar emoji={who.avatar} color={who.color} size={34} dim />}
+          {who && <Avatar spirit={who.avatar} color={who.color} size={34} dim />}
           {you ? t("ek.boomYou") : t("ek.boomWho", { name: who?.name ?? "…" })}
         </span>
       </motion.div>

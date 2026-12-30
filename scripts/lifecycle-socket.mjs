@@ -318,7 +318,7 @@ section("hostile input");
   const odd = await client({ sessionId: "secret-odd-1", name: "  A\u202e\n\tB  " + "x".repeat(500), avatar: "<img src=x>", color: "url(evil)" });
   const res = await odd.join(code);
   const me = res.room.players.find((p) => p.id === res.you);
-  ok(me.name.startsWith("A B") && me.name.length <= 24 && me.avatar === "🐧" && /^#/.test(me.color), "profiles are cleaned up");
+  ok(me.name.startsWith("A B") && me.name.length <= 24 && /^[a-z]+$/.test(me.avatar) && /^#/.test(me.color), "profiles are cleaned up");
   await cleanup();
 }
 

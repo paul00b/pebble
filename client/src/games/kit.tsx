@@ -5,6 +5,7 @@ import { Children, isValidElement, useEffect, useLayoutEffect, useRef, useState,
 import { motion } from "framer-motion";
 import type { Player, RoomState } from "@shared";
 import { Avatar, Button, cx } from "@/components/primitives";
+import { Camp } from "@/components/Camp";
 import { Celebration } from "@/components/Celebration";
 import { useStore } from "@/lib/store";
 import { useClock, remaining, serverNow } from "@/lib/useClock";
@@ -12,7 +13,7 @@ import { useT } from "@/lib/useT";
 
 /* ── Status ─────────────────────────────────────────────────────────────── */
 /** The one line that says what's happening. Top of every game, always there.
- *  Ink = you must act. Plain = you watch. Keep the text under ~40 characters. */
+ *  Warm = you must act. Cold = you watch. Keep the text under ~40 characters. */
 export function StatusBar({
   mine,
   children,
@@ -27,13 +28,14 @@ export function StatusBar({
 }) {
   return (
     <div
+      data-light={mine ? "" : undefined}
       className={cx(
-        "relative mb-2 flex min-h-11 shrink-0 items-center gap-3 overflow-hidden rounded-control px-4 py-1.5 transition-colors",
-        mine ? "bg-ink text-paper" : "bg-paper/40 text-ink"
+        "rim relative mb-2 flex min-h-12 shrink-0 items-center gap-3 overflow-hidden px-3.5 py-1.5 text-lg",
+        mine ? "sheen bg-hot text-night" : "bg-paper text-ink"
       )}
     >
-      <p role="status" className="min-w-0 flex-1 font-semibold leading-tight">{children}</p>
-      {aside && <span className="shrink-0 text-sm tabular-nums max-[350px]:hidden">{aside}</span>}
+      <p role="status" className="min-w-0 flex-1 leading-none">{children}</p>
+      {aside && <span className="shrink-0 text-base max-[350px]:hidden">{aside}</span>}
       {timer && <Countdown {...timer} />}
       {timer && <TimerLine {...timer} mine={mine} />}
     </div>
@@ -44,7 +46,7 @@ function Countdown({ start, deadline }: { start: number; deadline: number }) {
   const { seconds } = remaining(useClock(250), start, deadline);
   const s = Math.ceil(seconds);
   return (
-    <span className="shrink-0 text-lg font-bold tabular-nums" aria-hidden>
+    <span className="shrink-0 text-2xl leading-none" aria-hidden>
       {s >= 60 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : s}
     </span>
   );
@@ -55,7 +57,7 @@ function TimerLine({ start, deadline, mine }: { start: number; deadline: number;
   return (
     <span
       aria-hidden
-      className={cx("absolute inset-x-0 bottom-0 h-1 origin-left", fraction < 0.25 ? "bg-bad" : mine ? "bg-table" : "bg-ink")}
+      className={cx("absolute inset-x-0 bottom-0 h-1.5 origin-left", mine ? "bg-night" : fraction < 0.25 ? "bg-bad" : "bg-ink")}
       style={{ transform: `scaleX(${fraction})` }}
     />
   );
@@ -64,7 +66,7 @@ function TimerLine({ start, deadline, mine }: { start: number; deadline: number;
 /* ── Players ────────────────────────────────────────────────────────────── */
 export interface SeatInfo {
   player: Player;
-  /** Whose turn it is. Gets the ink ring and is kept in view. */
+  /** Whose turn it is. Gets the warm frame and is kept in view. */
   active?: boolean;
   /** Eliminated / sitting out. */
   out?: boolean;
@@ -97,23 +99,23 @@ export function PlayerStrip({ seats, className }: { seats: SeatInfo[]; className
       {seats.map(({ player: p, active, out, value, note, onClick, targetable }, i) => {
         const Tag = onClick ? "button" : "div";
         return (
-          <li key={p.id} data-active={active || undefined} className={cx("shrink-0", i === 0 && "ml-auto", i === seats.length - 1 && "mr-auto")}>
+          <li key={p.id} data-active={active || undefined} data-light={active ? "soft" : undefined} className={cx("shrink-0", i === 0 && "ml-auto", i === seats.length - 1 && "mr-auto")}>
             <Tag
               {...(onClick ? { type: "button" as const, onClick } : {})}
               className={cx(
-                "flex min-h-12 items-center gap-2.5 rounded-control py-1.5 pl-2 pr-3 text-left transition",
-                active ? "bg-paper" : "bg-paper/40",
-                targetable && "ring-2 ring-inset ring-ink",
-                out && "opacity-50"
+                "flex min-h-12 items-center gap-2.5 py-1.5 pl-2 pr-3 text-left",
+                active ? "rim bg-paper" : "bg-paper/50",
+                targetable && "outline-3 -outline-offset-3 outline-hot",
+                out && "opacity-60"
               )}
             >
-              <Avatar emoji={p.avatar} color={p.color} size={30} ring={active} dim={!p.connected || out} />
+              <Avatar spirit={p.avatar} color={p.color} size={34} ring={active} dim={!p.connected || out} />
               <span className="min-w-0">
-                <span className={cx("block max-w-[7.5rem] truncate text-sm font-semibold leading-tight", out && "line-through")}>
+                <span className={cx("block max-w-[7.5rem] truncate leading-none", active && "text-hot", out && "line-through")}>
                   {p.id === youId ? t("common.youCap") : p.name}
                 </span>
                 {(value != null || note != null) && (
-                  <span className="flex items-center gap-1.5 text-sm leading-tight tabular-nums">
+                  <span className="flex items-center mt-0.5 gap-1.5 leading-none">
                     {value}
                     {note != null && <span className="text-soft">{note}</span>}
                   </span>
@@ -248,34 +250,33 @@ export function Results({
   const iWon = winners.some((r) => r.player.id === youId);
 
   return (
-    <div className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center gap-4 py-4 short:max-w-2xl short:gap-2 short:py-1">
+    <div className="mx-auto flex w-full max-w-xl flex-1 flex-col justify-center gap-4 py-4 short:max-w-2xl short:gap-2 short:py-1">
       <Celebration auto={iWon || ranks.length === 0} />
+      {/* Everyone who played, back around the fire. The winners dance. */}
+      {ranks.length > 0 && (
+        <Camp players={ranks.map((r) => r.player)} winners={winners.map((r) => r.player.id)} className="h-[clamp(10rem,28dvh,17rem)] shrink-0 short:hidden" />
+      )}
       <motion.div
-        initial={{ scale: 0.8, opacity: 0 }}
+        initial={{ scale: 1.6, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
-        transition={{ type: "spring", stiffness: 260, damping: 18 }}
-        className="flex flex-col items-center gap-3 text-center short:flex-row short:justify-center"
+        transition={{ type: "spring", stiffness: 420, damping: 20 }}
+        className="flex flex-col items-center gap-2 text-center"
       >
-        <div className="flex -space-x-3 short:hidden">
-          {winners.map((r) => (
-            <Avatar key={r.player.id} emoji={r.player.avatar} color={r.player.color} size={winners.length > 1 ? 68 : 92} />
-          ))}
-        </div>
-        <h2 className="font-display text-4xl leading-none sm:text-5xl short:text-2xl">{title}</h2>
-        {subtitle && <p className="text-soft">{subtitle}</p>}
+        <h2 className="text-balance text-4xl leading-none text-hot sm:text-5xl short:text-2xl">{title}</h2>
+        {subtitle && <p className="text-lg leading-tight">{subtitle}</p>}
       </motion.div>
 
       {ranks.length > 1 && (
-        <ol className="rounded-panel bg-paper px-4 py-1.5 short:columns-2 short:gap-8">
+        <ol data-light="soft" className="rim bg-paper px-4 py-1.5 short:columns-2 short:gap-8">
           {ranks.map((r) => (
             <li key={r.player.id} className="flex min-h-12 break-inside-avoid short:min-h-10 items-center gap-3 border-b border-line py-1.5 last:border-0">
-              <span className="w-5 text-center font-bold tabular-nums">{r.rank}</span>
-              <Avatar emoji={r.player.avatar} color={r.player.color} size={30} />
+              <span className="w-5 text-center text-xl leading-none">{r.rank}</span>
+              <Avatar spirit={r.player.avatar} color={r.player.color} size={34} />
               <span className="min-w-0 flex-1">
-                <span className="block truncate font-semibold">{r.player.id === youId ? t("common.youCap") : r.player.name}</span>
+                <span className="block truncate text-lg leading-none">{r.player.id === youId ? t("common.youCap") : r.player.name}</span>
                 {r.detail && <span className="block text-sm leading-tight text-soft">{r.detail}</span>}
               </span>
-              {r.score != null && <span className="font-bold tabular-nums">{r.score}</span>}
+              {r.score != null && <span className="text-xl leading-none">{r.score}</span>}
             </li>
           ))}
         </ol>

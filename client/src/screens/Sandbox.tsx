@@ -18,8 +18,8 @@ const SHAPES = SANDBOX_SHAPES;
 
 /** Shared fill palette (colorIdx indexes into it, so colors match across peers). */
 const PALETTE = [
-  "#ff8f66", "#ffe066", "#74cf9a", "#7cc8f2",
-  "#a7b4ff", "#d4a5f0", "#ff9eaa", "#ffffff",
+  "#f2a56e", "#f0cf82", "#9dcf95", "#8fbce8",
+  "#bba4ee", "#f0a9c4", "#f0807a", "#f7ead6",
 ];
 
 const MAX_BODIES = 180;
@@ -145,7 +145,7 @@ export function Sandbox({ onBack, shared }: { onBack: () => void; shared: boolea
       const g = GEO[shape];
       const opts: Matter.IBodyDefinition = {
         restitution: 0.45, friction: 0.3, frictionAir: 0.005,
-        render: { fillStyle: color, strokeStyle: "#14203a", lineWidth: 2.5 },
+        render: { fillStyle: color, strokeStyle: "#0b0911", lineWidth: 2.5 },
       };
       let body: Matter.Body;
       switch (shape) {

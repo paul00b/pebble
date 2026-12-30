@@ -7,12 +7,12 @@ import { useT } from "@/lib/useT";
 import { SHIELD_EMOJI } from "./text";
 
 const SHIELD_FILL: Record<ChateauShield, string> = {
-  noble: "#5b93f5",
-  religious: "#b07cf0",
-  scholar: "#46b877",
-  military: "#ef6a78",
-  artisan: "#f6994a",
-  peasant: "#ffd84d",
+  noble: "var(--hue-blue)",
+  religious: "var(--hue-violet)",
+  scholar: "var(--hue-green)",
+  military: "var(--hue-red)",
+  artisan: "var(--hue-orange)",
+  peasant: "var(--hue-yellow)",
 };
 const INK = "var(--color-ink)";
 const SHIELD_PATH = "M1.5 1.5h17v9.2c0 5-4 8.2-8.5 10-4.5-1.8-8.5-5-8.5-10z";
@@ -50,8 +50,8 @@ export function Shield({ of, em = 1.45, crossed }: { of: ChateauShield | "any" |
 export function Coin({ n, em = 1.45, plus, tooDear }: { n: number; em?: number; plus?: boolean; tooDear?: boolean }) {
   return (
     <span
-      className={cx("pebble grid shrink-0 place-items-center border-[0.09em] border-ink font-bold leading-none tabular-nums", tooDear ? "bg-bad text-white" : "text-ink")}
-      style={{ minWidth: `${em}em`, height: `${em}em`, background: tooDear ? undefined : "#ffd257" }}
+      className={cx("pebble grid shrink-0 place-items-center border-[0.09em] border-ink font-bold leading-none tabular-nums", tooDear ? "bg-bad text-night" : "text-ink")}
+      style={{ minWidth: `${em}em`, height: `${em}em`, background: tooDear ? undefined : "var(--hue-yellow)" }}
     >
       <span style={{ fontSize: `${em * (plus ? 0.52 : 0.62)}em` }}>{n}{plus && "+"}</span>
     </span>
@@ -69,8 +69,7 @@ function MiniMap({ on, self }: { on: number[]; self?: number }) {
           y={0.8 + Math.floor(i / 3) * 6.4}
           width="5.6"
           height="5.6"
-          rx="1.2"
-          fill={i === self ? "#fff" : on.includes(i) ? INK : "none"}
+          fill={i === self ? "var(--c5)" : on.includes(i) ? INK : "none"}
           stroke={INK}
           strokeWidth={i === self ? 1.4 : 0.7}
         />
@@ -82,8 +81,8 @@ function MiniMap({ on, self }: { on: number[]; self?: number }) {
 const DECK_EMOJI: Record<ChateauDeck, string> = { castle: "🏰", village: "🏘️" };
 export const deckEmoji = (d: ChateauDeck) => DECK_EMOJI[d];
 /** Printed colour of each deck: slate blue stone, warm village straw. */
-export const DECK_PAPER: Record<ChateauDeck, string> = { castle: "#d5dcff", village: "#ffe3b3" };
-const DECK_TRIM: Record<ChateauDeck, string> = { castle: "#7285dd", village: "#e08a3c" };
+export const DECK_PAPER: Record<ChateauDeck, string> = { castle: "var(--hue-blue)", village: "var(--hue-sand)" };
+const DECK_TRIM: Record<ChateauDeck, string> = { castle: "var(--hue-violet)", village: "var(--hue-orange)" };
 
 /** Top edge of a card: battlements for the Château, a market awning for the Village. */
 export function DeckEdge({ deck, className }: { deck: ChateauDeck; className?: string }) {
@@ -92,17 +91,17 @@ export function DeckEdge({ deck, className }: { deck: ChateauDeck; className?: s
       {deck === "castle" ? (
         <path fill={DECK_TRIM.castle} d={`M0 0h96v6${Array.from({ length: 8 }, () => "h-6v-3h-6v3").join("")}z`} />
       ) : (
-        <path fill={DECK_TRIM.village} d={`M0 0h96v2${Array.from({ length: 8 }, () => "a6 4 0 0 1-12 0").join("")}z`} />
+        <path fill={DECK_TRIM.village} d={`M0 0h96v2${Array.from({ length: 8 }, () => "h-1v2h-2v2h-6v-2h-2v-2h-1").join("")}z`} />
       )}
     </svg>
   );
 }
 
 /** A tiny card, to say "per card of this kind". */
-function MiniCard({ children, dashed, fill = "#fff" }: { children?: ReactNode; dashed?: boolean; fill?: string }) {
+function MiniCard({ children, dashed, fill = "var(--c5)" }: { children?: ReactNode; dashed?: boolean; fill?: string }) {
   return (
     <span
-      className={cx("inline-flex shrink-0 items-center justify-center rounded-[0.25em] border-[0.09em] border-ink", dashed && "border-dashed")}
+      className={cx("inline-flex shrink-0 items-center justify-center border-[0.09em] border-ink", dashed && "border-dashed")}
       style={{ height: "1.5em", minWidth: "1.15em", paddingInline: "0.1em", background: dashed ? "transparent" : fill }}
     >
       {children}

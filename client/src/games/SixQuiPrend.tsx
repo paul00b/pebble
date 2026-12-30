@@ -29,11 +29,11 @@ function targetRow(rows: number[][], card: number): number {
 
 /** The more heads, the hotter the card. The heads are always drawn too. */
 const FACE: Record<number, string> = {
-  1: "bg-paper text-ink",
-  2: "bg-[#bcdcff] text-ink",
-  3: "bg-[#ffe45e] text-ink",
-  5: "bg-[#c92a3d] text-white",
-  7: "bg-[#5a2a94] text-white",
+  1: "print bg-paper text-ink",
+  2: "print bg-[var(--hue-blue)] text-ink",
+  3: "print bg-[var(--hue-yellow)] text-ink",
+  5: "print bg-[var(--hue-orange)] text-ink",
+  7: "print bg-[var(--hue-red)] text-ink",
 };
 
 function BullHead({ size, className }: { size: number; className?: string }) {
@@ -56,7 +56,7 @@ function Card({ value, width, visible, chip }: { value: number; width: number; v
   return (
     <span
       className={cx(
-        "flex flex-col overflow-hidden rounded-card shadow-[0_0_0_1px_rgb(20_32_58/.2),0_3px_0_0_rgb(20_32_58/.24)]",
+        "flex flex-col overflow-hidden rounded-card shadow-[0_0_0_1px_rgb(20_32_58/.2),0_3px_0_0_var(--c0)]",
         FACE[heads],
         covered ? "items-start" : "items-center",
         chip ? "justify-center" : "justify-between"
@@ -189,12 +189,12 @@ function Table({
                 className={cx(
                   "flex items-center rounded-control transition-colors",
                   onTake
-                    ? "bg-paper outline-3 -outline-offset-3 outline-ink hover:bg-paper/80"
+                    ? "bg-paper outline-3 -outline-offset-3 outline-hot hover:bg-paper/80"
                     : taken
                       ? "bg-bad"
                       : ghost >= 0
                         ? "bg-paper/80"
-                        : "bg-paper/40"
+                        : "bg-paper/50"
                 )}
                 style={{ gap, padding: pad }}
               >
@@ -214,7 +214,7 @@ function Table({
                         </span>
                       )}
                       {k === ghost && preview != null && (
-                        <span className={cx("block h-full rounded-card outline-3", danger ? "outline-bad" : "outline-ink")}>
+                        <span className={cx("block h-full rounded-card outline-3", danger ? "outline-bad" : "outline-hot")}>
                           <span className="block opacity-60"><Card value={preview} width={w} /></span>
                         </span>
                       )}
@@ -237,14 +237,14 @@ function Table({
                 <span
                   className={cx(
                     "flex flex-col items-center justify-center gap-0.5 self-stretch rounded-card font-bold leading-none tabular-nums",
-                    onTake && "bg-ink text-paper",
-                    taken && "text-white"
+                    onTake && "bg-ink text-night",
+                    taken && "text-night"
                   )}
                   style={{ width: total }}
                 >
                   {taken && taker ? (
                     <>
-                      <Avatar emoji={taker.avatar} color={taker.color} size={24} />
+                      <Avatar spirit={taker.avatar} color={taker.color} size={24} />
                       <span className="mt-1 text-lg">+{taking.gained}</span>
                     </>
                   ) : (
@@ -291,14 +291,14 @@ function Tray({
                 <motion.span
                   layoutId={`six-${card}`}
                   transition={FLY}
-                  className={cx("relative z-10 block rounded-card", card === current && "outline-3 outline-ink")}
+                  className={cx("relative z-10 block rounded-card", card === current && "outline-3 outline-hot")}
                 >
                   <Card value={card} width={w} chip />
                 </motion.span>
               )}
               {p && (
                 <span className="absolute bottom-0 left-1/2 z-20 -translate-x-1/2 leading-none">
-                  <Avatar emoji={p.avatar} color={p.color} size={20} />
+                  <Avatar spirit={p.avatar} color={p.color} size={20} />
                 </span>
               )}
             </li>
@@ -337,7 +337,7 @@ function MyHand({ cards, held, onPick }: { cards: number[]; held: number | null;
                 <span
                   className={cx(
                     "block rounded-card transition-transform duration-150",
-                    c === held && "-translate-y-2.5 outline-3 outline-ink"
+                    c === held && "-translate-y-2.5 outline-3 outline-hot"
                   )}
                 >
                   <Card value={c} width={w} visible={i === cards.length - 1 ? undefined : visible} />

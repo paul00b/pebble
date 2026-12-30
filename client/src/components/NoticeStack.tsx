@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { useStore } from "@/lib/store";
 
-const TONE = { info: "bg-ink text-paper", warn: "bg-ink text-paper", error: "bg-bad text-white" } as const;
+const TONE = { info: "bg-ink text-night", warn: "bg-hot text-night", error: "bg-bad text-night" } as const;
 
 /** Short-lived messages. They sit in the header band so they never cover the
  *  board, the hand or a button players need, and only the latest one shows. */
@@ -24,7 +24,7 @@ export function NoticeStack() {
             exit={{ opacity: 0, y: -12 }}
             transition={{ type: "spring", stiffness: 460, damping: 36 }}
             onClick={() => dismiss(n.id)}
-            className={`pointer-events-auto max-w-full truncate rounded-full px-4 py-2 text-sm font-medium ${TONE[n.kind]}`}
+            className={`pointer-events-auto max-w-full truncate border-3 border-night px-4 py-1.5 ${TONE[n.kind]}`}
           >
             {n.text}
           </motion.button>

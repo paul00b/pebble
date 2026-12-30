@@ -9,8 +9,6 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@fontsource-variable/onest": "^6.0.1",
-    "@fontsource/bagel-fat-one": "^6.0.1",
     "framer-motion": "^11.15.0",
     "matter-js": "^0.20.0",
     "react": "^18.3.1",

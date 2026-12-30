@@ -1,11 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AnimatePresence, motion } from "framer-motion";
-import { Button, TextField, cx } from "@/components/primitives";
-import { PlayerStrip, Results, StatusBar, useSize, type Rank } from "./kit";
+import { motion } from "framer-motion";
+import { Icon } from "@/components/Icon";
+import { Avatar, Button, TextField, cx } from "@/components/primitives";
+import { PlayerStrip, Results, useSize, type Rank } from "./kit";
 import { useStore } from "@/lib/store";
 import { useT } from "@/lib/useT";
-import { remaining, useClock } from "@/lib/useClock";
+import { useClock } from "@/lib/useClock";
 import { playSound } from "@/lib/sound";
+import { tintIndex } from "@/pixel/palette";
+import { PixelStage } from "@/pixel/react";
+import { BombScene, COMPACT, circle } from "@/pixel/scenes/bomb";
 import { BOMB_BONUS_ALPHABET } from "@shared";
 import type { BombPartyView, Player, RoomState } from "@shared";
 
@@ -21,113 +25,163 @@ export function BombParty({ room }: { room: RoomState }) {
     [room.players]
   );
   useEventSounds(game);
+  const mine = game.current === youId && !game.over;
+  useYourTurn(mine);
+  const ids = useSeating(game, youId).filter((id) => players[id]);
 
   if (game.over) return <BombResults room={room} game={game} players={players} />;
 
-  const mine = game.current === youId;
   const alive = !!youId && game.order.includes(youId);
-  const seats = [...game.order, ...game.eliminated].filter((id) => players[id]);
+  const next = game.order[(game.order.indexOf(game.current) + 1) % game.order.length];
+  const who = players[game.current];
 
   return (
     <div className="flex flex-1 flex-col">
-      <StatusBar mine={mine}>
-        {mine
-          ? t("bomb.yourTurn", { prompt: game.prompt })
-          : t("bomb.theirTurn", { name: players[game.current]?.name ?? "…", prompt: game.prompt })}
-      </StatusBar>
-      <PlayerStrip
-        className="short:hidden"
-        seats={seats.map((id) => ({
-          player: players[id],
-          active: id === game.current,
-          out: !game.order.includes(id),
-          value: <Lives n={game.lives[id] ?? 0} label={t("bomb.lives", { n: game.lives[id] ?? 0 })} />,
-        }))}
-      />
-      <Bomb game={game} mine={mine} />
+      {/* Your turn sets the whole screen on fire: frame, banner, syllable, field.
+          Nothing else in this game is that warm, so you see it without reading. */}
+      {mine && <div aria-hidden className="animate-ember pointer-events-none fixed inset-x-0 top-0 z-50 h-[var(--app-h,100dvh)] border-8 border-hot short:border-6" />}
+
+      <div className="flex shrink-0 flex-col gap-2 short:flex-row">
+        <div data-light={mine ? "" : undefined} className={cx("rim relative flex min-h-14 items-center justify-center gap-3 px-3 short:min-h-11 short:flex-1", mine ? "sheen overflow-hidden bg-hot text-night" : "bg-paper")}>
+          {mine ? (
+            <motion.p key="mine" role="alert" initial={{ scale: 1.5 }} animate={{ scale: 1 }} transition={{ type: "spring", stiffness: 500, damping: 16 }} className="text-center text-4xl leading-none short:text-2xl">
+              {t("bomb.yourTurn")}
+              <span className="sr-only"> {t("bomb.wordWith")} {game.prompt}</span>
+            </motion.p>
+          ) : (
+            <>
+              {who && <Avatar spirit={who.avatar} color={who.color} size={34} />}
+              <p role="status" className="min-w-0 truncate text-2xl leading-none">{t("bomb.theirTurn", { name: who?.name ?? "…" })}</p>
+              {alive && next === youId && <p className="shrink-0 border-3 border-hot px-2 py-1 leading-none text-hot max-sm:hidden short:hidden">{t("bomb.next")}</p>}
+            </>
+          )}
+        </div>
+        <div className="flex items-center justify-center gap-4">
+          <span className="text-xl leading-none short:hidden">{t("bomb.wordWith")}</span>
+          <motion.span
+            key={game.prompt}
+            initial={{ y: -14, scale: 1.25 }}
+            animate={{ y: 0, scale: 1 }}
+            transition={{ type: "spring", stiffness: 500, damping: 18 }}
+            className={cx("border-4 px-4 pb-0.5 pt-1 text-6xl leading-none short:px-3 short:text-4xl", mine ? "border-hot bg-night text-hot" : "border-ink/30 bg-night text-ink")}
+          >
+            {game.prompt}
+          </motion.span>
+        </div>
+      </div>
+
+      <Arena game={game} players={players} ids={ids} mine={mine} />
       <Caption game={game} players={players} mine={mine} />
-      {alive ? <WordField game={game} mine={mine} /> : <p className="py-3 text-center font-medium">{t("bomb.watching")}</p>}
+      {alive ? <WordField game={game} mine={mine} soon={next === youId} /> : <p className="py-3 text-center text-lg">{t("bomb.watching")}</p>}
       {alive && <Letters have={game.alphabet[youId!] ?? ""} />}
     </div>
   );
 }
 
-function Lives({ n, label }: { n: number; label: string }) {
+/** Seats don't move when somebody is out: the first order seen is kept, turned so
+ *  that you sit at the bottom. */
+function useSeating(game: BombPartyView, youId: string | null) {
+  const seen = useRef<string[]>([]);
+  for (const id of [...game.order, ...game.eliminated]) if (!seen.current.includes(id)) seen.current = [...seen.current, id];
+  const me = youId ? seen.current.indexOf(youId) : -1;
+  return me > 0 ? [...seen.current.slice(me), ...seen.current.slice(0, me)] : seen.current;
+}
+
+/** Your turn reaches you even if you look away: its own sound, a buzz, the tab. */
+function useYourTurn(mine: boolean) {
+  const t = useT();
+  useEffect(() => {
+    if (!mine) return;
+    playSound("turn");
+    try {
+      navigator.vibrate?.([70, 50, 110]);
+    } catch {
+      /* not allowed before a first tap */
+    }
+    const title = document.title;
+    document.title = t("bomb.title");
+    return () => {
+      document.title = title;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mine]);
+}
+
+function Lives({ n }: { n: number }) {
+  const t = useT();
   return (
-    <span aria-label={label} className="text-xs leading-none">
-      {n > 4 ? `❤️ ${n}` : "❤️".repeat(n) || "💀"}
+    <span role="img" aria-label={t("bomb.lives", { n })} className={cx("flex items-center gap-0.5 bg-table/85 px-1 py-0.5 leading-none", n ? "text-bad" : "text-soft")}>
+      {n > 4 ? <><Icon name="heart" size={16.5} />{n}</> : n > 0 ? Array.from({ length: n }, (_, i) => <Icon key={i} name="heart" size={14} />) : <Icon name="skull" size={16.5} />}
     </span>
   );
 }
 
-/* ── The bomb ────────────────────────────────────────────────────────────── */
-/** An ink pebble holding the syllable. The fuse is the ring around it, and it
- *  shakes harder as the fuse burns: no digits, you feel it instead. */
-function Bomb({ game, mine }: { game: BombPartyView; mine: boolean }) {
+/* ── The arena ───────────────────────────────────────────────────────────── */
+/** Everybody in a circle, the bomb in front of whoever must play. No digits: the
+ *  bomb is the clock. She sleeps, wakes up, cracks, and blows. */
+function Arena({ game, players, ids, mine }: { game: BombPartyView; players: Record<string, Player>; ids: string[]; mine: boolean }) {
+  const youId = useStore((s) => s.youId);
+  const t = useT();
   const { ref, width, height } = useSize<HTMLDivElement>();
-  const { fraction } = remaining(useClock(80), game.fuseStart, game.deadline);
-  const size = Math.max(96, Math.min(width * 0.8, height - 12, 420));
-  const danger = fraction < 0.5 ? (0.5 - fraction) * 2 : 0;
-  const boom = game.lastEvent?.type === "explode" ? game.lastEvent.at : 0;
-  const R = 46;
-  const C = 2 * Math.PI * R;
+  const scene = useRef<BombScene | null>(null);
+  const small = height > 0 && height < COMPACT;
+  const crowd = ids.length > 8;
 
+  const sync = () =>
+    scene.current?.sync({
+      seats: ids.map((id) => ({ id, spirit: players[id].avatar, tint: tintIndex(players[id].color), out: !game.order.includes(id) })),
+      current: game.current,
+      mine,
+      fuseStart: game.fuseStart,
+      deadline: game.deadline,
+    });
+  const seen = useRef(game.lastEvent?.at ?? 0);
+  useEffect(() => {
+    const e = game.lastEvent;
+    if (e && e.at !== seen.current) {
+      seen.current = e.at;
+      if (e.type === "explode") scene.current?.boom(e.playerId);
+      else if (e.type === "valid") scene.current?.passed(e.playerId, e.word ?? "");
+      else scene.current?.refused(e.playerId);
+    }
+    sync(); // after the event: a boom must happen where the bomb still is
+  });
+
+  const at = width && !small ? circle(ids.length, width, height) : [];
   return (
-    <div ref={ref} className="relative grid min-h-24 flex-1 place-items-center">
-      <div className="absolute grid place-items-center" style={{ width: size, height: size }}>
-        <motion.div
+    <>
+      {(small || crowd) && (
+        <PlayerStrip
+          className="short:hidden"
+          seats={ids.map((id) => ({ player: players[id], active: id === game.current, out: !game.order.includes(id), value: <Lives n={game.lives[id] ?? 0} /> }))}
+        />
+      )}
+      <div ref={ref} className="relative min-h-16 flex-1">
+        <PixelStage
           className="absolute inset-0"
-          animate={danger > 0 ? { rotate: [0, -2.5 * danger, 2.5 * danger, 0], scale: 1 + danger * 0.05 } : { rotate: 0, scale: 1 }}
-          transition={danger > 0 ? { rotate: { duration: 0.28, repeat: Infinity }, scale: { duration: 0.2 } } : { duration: 0.2 }}
-        >
-          <svg viewBox="0 0 100 100" className="absolute inset-0 -rotate-90" aria-hidden>
-            <circle cx="50" cy="50" r={R} fill="none" stroke="var(--color-ink)" strokeOpacity="0.16" strokeWidth="5" />
-            <circle
-              cx="50"
-              cy="50"
-              r={R}
-              fill="none"
-              stroke={fraction < 0.3 ? "var(--color-bad)" : "#ffffff"}
-              strokeWidth="5"
-              strokeLinecap="round"
-              strokeDasharray={C}
-              strokeDashoffset={C * (1 - fraction)}
-            />
-          </svg>
-          <div className="pebble absolute inset-[11%] grid place-items-center bg-ink text-paper">
-            <AnimatePresence mode="popLayout" initial={false}>
-              <motion.span
-                key={game.prompt}
-                initial={{ scale: 0.5, opacity: 0 }}
-                animate={{ scale: 1, opacity: 1 }}
-                exit={{ scale: 1.3, opacity: 0 }}
-                transition={{ type: "spring", stiffness: 420, damping: 24 }}
-                className="font-display leading-none"
-                style={{ fontSize: size * (game.prompt.length > 2 ? 0.25 : 0.32) }}
-              >
-                {game.prompt}
-              </motion.span>
-            </AnimatePresence>
-          </div>
-        </motion.div>
-        <AnimatePresence>
-          {boom > 0 && (
-            <motion.span
-              key={boom}
-              aria-hidden
-              className="pointer-events-none absolute leading-none"
-              style={{ fontSize: size * 0.95 }}
-              initial={{ scale: 0.3, opacity: 1 }}
-              animate={{ scale: 1.5, opacity: 0 }}
-              transition={{ duration: 0.75, ease: "easeOut" }}
-            >
-              💥
-            </motion.span>
-          )}
-        </AnimatePresence>
+          make={(cv) => new BombScene(cv)}
+          onScene={(s) => {
+            scene.current = s;
+            sync();
+          }}
+        />
+        {!crowd && (
+          <ul className="pointer-events-none absolute inset-0">
+            {at.map((s, i) => {
+              const id = ids[i], now = id === game.current, out = !game.order.includes(id);
+              return (
+                <li key={id} className="absolute flex w-24 flex-col items-center gap-0.5" style={{ left: `calc(${s.x * 100}% - 3rem)`, top: `calc(${s.y * 100}% + 7px)` }}>
+                  <span className={cx("max-w-full truncate px-1.5 leading-[1.2rem]", now ? "bg-hot text-night" : out ? "text-soft line-through" : "bg-table/85")}>
+                    {id === youId ? t("common.youCap") : players[id].name}
+                  </span>
+                  <Lives n={game.lives[id] ?? 0} />
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </div>
-      {mine && <span className="sr-only" role="alert">{game.prompt}</span>}
-    </div>
+    </>
   );
 }
 
@@ -143,16 +197,16 @@ function Caption({ game, players, mine }: { game: BombPartyView; players: Record
   let body: React.ReactNode = null;
   if (why) {
     body = (
-      <p key={why.at} role="alert" className="animate-nudge rounded-control bg-bad px-4 py-1.5 font-semibold leading-tight text-white">
+      <p key={why.at} role="alert" className="animate-nudge bg-bad px-4 py-1.5 text-center text-lg leading-tight text-night">
         {t(`bomb.why.${why.reason ?? (why.type === "used" ? "used" : "unknown")}`, { word: why.word ?? "", prompt: game.prompt })}
       </p>
     );
   } else if (!mine && game.typed) {
-    body = <p className="max-w-full truncate font-display text-3xl leading-tight"><Marked word={game.typed} part={game.prompt} /></p>;
+    body = <p className="max-w-full truncate text-3xl leading-tight"><Marked word={game.typed} part={game.prompt} /></p>;
   } else if (missed) {
     body = (
       <p className="text-balance text-center leading-tight">
-        <span className="font-semibold">
+        <span className="text-hot">
           {missed.playerId === youId
             ? t("bomb.youExploded", { prompt: missed.syllable })
             : t("bomb.exploded", { name: players[missed.playerId]?.name ?? "…", prompt: missed.syllable })}
@@ -163,16 +217,16 @@ function Caption({ game, players, mine }: { game: BombPartyView; players: Record
   } else if (e?.type === "valid" && e.word) {
     const p = players[e.playerId];
     body = (
-      <motion.p key={e.at} initial={{ y: 10, opacity: 0 }} animate={{ y: 0, opacity: 1 }} className="max-w-full truncate text-lg leading-tight">
-        <span aria-hidden>{p?.avatar} </span>
-        {e.bonus ? <span className="font-semibold">{t("bomb.bonusLife")}</span> : <Marked word={e.word} range={e.match} />}
+      <motion.p key={e.at} initial={{ y: 10, opacity: 0 }} animate={{ y: 0, opacity: 1 }} className="flex max-w-full items-center gap-2.5 text-2xl leading-tight">
+        {p && <Avatar spirit={p.avatar} color={p.color} size={28} />}
+        <span className="min-w-0 truncate">{e.bonus ? <span className="text-hot">{t("bomb.bonusLife")}</span> : <Marked word={e.word} range={e.match} />}</span>
       </motion.p>
     );
   }
   return <div className="flex min-h-14 shrink-0 items-center justify-center py-1 short:min-h-9">{body}</div>;
 }
 
-/** The word with its syllable underlined thick. */
+/** The word with its syllable lit up. */
 function Marked({ word, range, part }: { word: string; range?: [number, number]; part?: string }) {
   let r = range;
   if (!r && part) {
@@ -183,7 +237,7 @@ function Marked({ word, range, part }: { word: string; range?: [number, number];
   return (
     <>
       {word.slice(0, r[0])}
-      <span className="font-bold underline decoration-4 underline-offset-4">{word.slice(r[0], r[1])}</span>
+      <span className="text-hot">{word.slice(r[0], r[1])}</span>
       {word.slice(r[1])}
     </>
   );
@@ -192,7 +246,7 @@ function Marked({ word, range, part }: { word: string; range?: [number, number];
 /* ── The field ───────────────────────────────────────────────────────────── */
 /** Stays mounted and focused between turns: phones only open the keyboard on a
  *  tap, so closing it after each word would cost seconds of fuse every turn. */
-function WordField({ game, mine }: { game: BombPartyView; mine: boolean }) {
+function WordField({ game, mine, soon }: { game: BombPartyView; mine: boolean; soon: boolean }) {
   const t = useT();
   const gameAction = useStore((s) => s.gameAction);
   const youId = useStore((s) => s.youId);
@@ -214,7 +268,7 @@ function WordField({ game, mine }: { game: BombPartyView; mine: boolean }) {
 
   return (
     <form
-      className="mx-auto flex w-full max-w-xl shrink-0 gap-2"
+      className="mx-auto flex w-full max-w-xl shrink-0 items-center gap-2"
       onSubmit={(ev) => {
         ev.preventDefault();
         ref.current?.focus({ preventScroll: true });
@@ -227,13 +281,14 @@ function WordField({ game, mine }: { game: BombPartyView; mine: boolean }) {
         onChange={(ev) => {
           const v = ev.target.value;
           setInput(v);
+          if (v.length > input.length) playSound("type", { n: v.length });
           const now = Date.now();
           if (mine && now - lastEmit.current > 90) {
             lastEmit.current = now;
             gameAction({ type: "type", value: v });
           }
         }}
-        placeholder={mine ? t("bomb.placeholder") : t("bomb.wait")}
+        placeholder={mine ? t("bomb.placeholder") : soon ? t("bomb.next") : t("bomb.wait")}
         aria-label={t("bomb.placeholder")}
         maxLength={60}
         autoComplete="off"
@@ -241,9 +296,9 @@ function WordField({ game, mine }: { game: BombPartyView; mine: boolean }) {
         autoCapitalize="none"
         spellCheck={false}
         enterKeyHint="send"
-        className={cx("min-h-14 border-[3px] text-xl font-semibold short:min-h-11", mine ? "border-ink" : "border-transparent bg-paper/60")}
+        className={cx("min-h-15 border-4 text-2xl short:min-h-12", mine ? "border-hot" : "border-ink/20 bg-table focus:border-ink/40")}
       />
-      <Button type="submit" disabled={!mine || !input.trim()} className="min-h-14 px-5 short:min-h-11">{t("common.send")}</Button>
+      <Button type="submit" disabled={!mine || !input.trim()} size="lg" className="min-h-13 px-5 short:min-h-10">{t("common.send")}</Button>
     </form>
   );
 }
@@ -257,13 +312,13 @@ function Letters({ have }: { have: string }) {
         {BOMB_BONUS_ALPHABET.map((c) => (
           <span
             key={c}
-            className={cx("grid h-7 flex-1 place-items-center rounded-md text-xs font-bold uppercase transition-colors sm:text-sm", have.includes(c) ? "bg-ink text-paper" : "bg-paper/45")}
+            className={cx("grid h-7 flex-1 place-items-center text-base uppercase leading-none", have.includes(c) ? "bg-ink text-night" : "bg-paper text-soft")}
           >
             {c}
           </span>
         ))}
       </div>
-      <p className="mt-1.5 text-center text-sm">{t("bomb.letters", { n, total: BOMB_BONUS_ALPHABET.length })}</p>
+      <p className="mt-1.5 text-center text-soft">{t("bomb.letters", { n, total: BOMB_BONUS_ALPHABET.length })}</p>
     </div>
   );
 }

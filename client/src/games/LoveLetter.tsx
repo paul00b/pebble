@@ -19,16 +19,16 @@ type T = ReturnType<typeof useT>;
 
 /** Every card has its own printed colour, all light enough for ink. */
 const FACE: Record<Card, { emoji: string; tint: string }> = {
-  spy: { emoji: "🕵️", tint: "#cdd6e6" },
-  guard: { emoji: "💂", tint: "#ffc48f" },
-  priest: { emoji: "🙏", tint: "#d8cbff" },
-  baron: { emoji: "⚖️", tint: "#ffe07a" },
-  handmaid: { emoji: "🛡️", tint: "#b5e3ff" },
-  prince: { emoji: "🤴", tint: "#a5ddb6" },
-  chancellor: { emoji: "📜", tint: "#ecd2a6" },
-  king: { emoji: "👑", tint: "#ffc940" },
-  countess: { emoji: "👸", tint: "#f3b0e2" },
-  princess: { emoji: "💖", tint: "#ff8b9c" },
+  spy: { emoji: "🕵️", tint: "var(--c4)" },
+  guard: { emoji: "💂", tint: "var(--hue-orange)" },
+  priest: { emoji: "🙏", tint: "var(--hue-violet)" },
+  baron: { emoji: "⚖️", tint: "var(--hue-yellow)" },
+  handmaid: { emoji: "🛡️", tint: "var(--hue-blue)" },
+  prince: { emoji: "🤴", tint: "var(--hue-green)" },
+  chancellor: { emoji: "📜", tint: "var(--hue-sand)" },
+  king: { emoji: "👑", tint: "var(--hue-yellow)" },
+  countess: { emoji: "👸", tint: "var(--hue-pink)" },
+  princess: { emoji: "💖", tint: "var(--hue-red)" },
 };
 
 const NEEDS_RIVAL: Card[] = ["guard", "priest", "baron", "king"];
@@ -166,7 +166,7 @@ function Story({ card, children }: { card?: Card; children: ReactNode }) {
 
 function MiniValue({ card }: { card: Card }) {
   return (
-    <span className="flex h-9 shrink-0 items-center gap-1 rounded-md px-1.5 text-lg font-bold leading-none" style={{ background: FACE[card].tint }} aria-hidden>
+    <span className="print flex h-9 shrink-0 items-center gap-1 rounded-md px-1.5 text-lg font-bold leading-none" style={{ background: FACE[card].tint }} aria-hidden>
       {LL_VALUES[card]}
       <span className="text-base">{FACE[card].emoji}</span>
     </span>
@@ -224,12 +224,12 @@ function Discards({ room, game, youId }: { room: RoomState; game: LoveLetterView
           <li
             key={p.id}
             className={cx(
-              "flex min-w-0 rounded-control bg-paper/40",
+              "flex min-w-0 rounded-control bg-paper/50",
               wide ? "min-h-32 flex-col gap-2 p-2.5" : "min-h-9 items-center gap-2 px-2 py-1"
             )}
           >
             <span className={cx("flex shrink-0 items-center gap-1.5", wide ? "min-h-8 min-w-0" : "w-20")}>
-              <Avatar emoji={player.avatar} color={player.color} size={wide ? 28 : 22} dim={!p.alive} />
+              <Avatar spirit={player.avatar} color={player.color} size={wide ? 28 : 22} dim={!p.alive} />
               <span className={cx("min-w-0 truncate text-sm font-semibold", !p.alive && "line-through")}>{name}</span>
               {wide && <Known card={final ?? seen} label={final ? "ll.final" : "ll.seen"} safe={p.alive && p.shielded} />}
             </span>
@@ -263,7 +263,7 @@ function Deck({ count }: { count: number }) {
     <div className="grid flex-1 place-items-center py-2 short:hidden" aria-hidden>
       <div className="relative h-[clamp(5rem,16dvh,10rem)]" style={{ aspectRatio: "5 / 7" }}>
         {[8, 4, 0].map((d) => (
-          <span key={d} className="absolute inset-0 rounded-card bg-ink ring-2 ring-paper" style={{ transform: `translate(${d}px, ${d}px)` }} />
+          <span key={d} className="absolute inset-0 bg-[var(--c3)] ring-2 ring-ink" style={{ transform: `translate(${d}px, ${d}px)` }} />
         ))}
         <span className="pebble absolute inset-[22%] grid place-items-center bg-table font-display text-2xl leading-none">{count}</span>
       </div>
@@ -276,7 +276,7 @@ function Known({ card, label, safe }: { card?: Card; label: string; safe: boolea
   return (
     <>
       {card && (
-        <span className="inline-flex min-h-7 shrink-0 items-center whitespace-nowrap rounded-md bg-ink px-2 text-xs font-semibold text-paper">
+        <span className="inline-flex min-h-7 shrink-0 items-center whitespace-nowrap rounded-md bg-ink px-2 text-xs text-night">
           {t(label, { card: `${LL_VALUES[card]} ${t(`ll.card.${card}`)}` })}
         </span>
       )}
@@ -300,7 +300,7 @@ function Played({ card, big, fresh }: { card: Card; big: boolean; fresh?: boolea
       className={cx(
         "piece inline-flex shrink-0 items-center leading-none",
         big ? "h-20 w-[4.4rem] flex-col justify-between rounded-lg px-1 py-1.5" : "h-7 gap-1 rounded-md px-1.5",
-        fresh && "outline-2 outline-ink"
+        fresh && "outline-2 outline-hot"
       )}
       style={{ background: tint }}
     >
@@ -354,7 +354,7 @@ function Zone({
   if (!me) return null; // came in mid-game: just watching
   if (!me.alive) {
     return (
-      <div className="mx-auto mb-1 w-full max-w-2xl rounded-panel bg-paper/40 px-4 py-3 text-center">
+      <div className="mx-auto mb-1 w-full max-w-2xl rounded-panel bg-paper/50 px-4 py-3 text-center">
         {fate && <p className="font-semibold leading-snug">{fate}</p>}
         <p className="text-sm">{t("ll.youAreOut")}</p>
       </div>
@@ -454,7 +454,7 @@ function HandCard({
       className={cx(
         "piece relative flex w-full overflow-hidden rounded-card text-left",
         full ? "h-[clamp(10.75rem,27dvh,17.5rem)] flex-col" : slim ? "min-h-12 items-center" : "h-28 flex-col",
-        selected && "outline-3 outline-ink"
+        selected && "outline-3 outline-hot"
       )}
     >
       <span
@@ -562,11 +562,11 @@ function PlayPanel({
                 onClick={() => setTarget(p.id)}
                 className={cx(
                   "flex min-h-12 min-w-0 items-center gap-2 rounded-control px-2 py-1 text-left ring-inset transition",
-                  target === p.id ? "ring-3 ring-ink" : "ring-1 ring-line",
+                  target === p.id ? "ring-3 ring-hot" : "ring-1 ring-line",
                   safe && "opacity-55"
                 )}
               >
-                <Avatar emoji={pl?.avatar ?? "🙂"} color={pl?.color ?? "#ccc"} size={28} />
+                <Avatar spirit={pl?.avatar ?? "craie"} color={pl?.color ?? "#ccc"} size={28} />
                 <span className="min-w-0">
                   <span className="block truncate text-sm font-semibold">{p.id === youId ? t("common.youCap") : pl?.name}</span>
                   {note && <span className="block truncate text-xs">{note}</span>}
@@ -588,8 +588,8 @@ function PlayPanel({
                 aria-pressed={guess === c}
                 onClick={() => setGuess(c)}
                 className={cx(
-                  "flex min-h-12 min-w-0 flex-col justify-center rounded-lg px-1.5 text-left leading-tight xs:px-2 short:px-1!",
-                  guess === c && "outline-3 -outline-offset-1 outline-ink",
+                  "print flex min-h-12 min-w-0 flex-col justify-center rounded-lg px-1.5 text-left leading-tight xs:px-2 short:px-1!",
+                  guess === c && "outline-3 -outline-offset-1 outline-hot",
                   left[c] === 0 && "opacity-50"
                 )}
                 style={{ background: FACE[c].tint }}
@@ -624,7 +624,7 @@ function MemoList({ left }: { left: Record<Card, number> }) {
     <ul className="grid gap-1">
       {LL_CARD_ORDER.map((c) => (
         <li key={c} className={cx("flex items-center gap-2.5 rounded-lg bg-paper py-0.5 pl-1 pr-2.5", left[c] === 0 && "opacity-55")}>
-          <span className="flex h-10 w-15 shrink-0 items-center justify-center gap-1 rounded-md font-display text-xl leading-none" style={{ background: FACE[c].tint }}>
+          <span className="print flex h-10 w-15 shrink-0 items-center justify-center gap-1 rounded-md font-display text-xl leading-none" style={{ background: FACE[c].tint }}>
             {LL_VALUES[c]}
             <span className="text-lg" aria-hidden>{FACE[c].emoji}</span>
           </span>
@@ -645,7 +645,7 @@ function MemoList({ left }: { left: Record<Card, number> }) {
 function MemoGrid({ left, onClick }: { left: Record<Card, number>; onClick: () => void }) {
   const t = useT();
   return (
-    <button type="button" onClick={onClick} aria-label={t("ll.memo")} className="flex h-full flex-col rounded-card bg-paper/40 p-2 text-left">
+    <button type="button" onClick={onClick} aria-label={t("ll.memo")} className="flex h-full flex-col rounded-card bg-paper/50 p-2 text-left">
       <span className="mb-1.5 flex items-center justify-between text-sm font-semibold leading-tight">
         {t("ll.memoShort")}
       </span>
@@ -653,7 +653,7 @@ function MemoGrid({ left, onClick }: { left: Record<Card, number>; onClick: () =
         {LL_CARD_ORDER.map((c) => (
           <span
             key={c}
-            className={cx("flex flex-col items-center justify-center rounded-md leading-none", left[c] === 0 && "opacity-35")}
+            className={cx("print flex flex-col items-center justify-center rounded-md leading-none", left[c] === 0 && "opacity-35")}
             style={{ background: FACE[c].tint }}
           >
             <b className="text-lg leading-none">{LL_VALUES[c]}</b>

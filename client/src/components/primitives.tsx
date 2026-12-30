@@ -1,5 +1,8 @@
 import { motion, type HTMLMotionProps } from "framer-motion";
 import { forwardRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
+import type { SpiritId } from "@shared";
+import { Portrait } from "@/pixel/react";
+import { playSound } from "@/lib/sound";
 import { Icon, type IconName } from "./Icon";
 
 export function cx(...parts: Array<string | false | null | undefined>) {
@@ -7,7 +10,7 @@ export function cx(...parts: Array<string | false | null | undefined>) {
 }
 
 /* ── Panel ──────────────────────────────────────────────────────────────── */
-/** A flat white surface. `tone="table"` is a quieter zone cut into the table. */
+/** A raised surface. `tone="table"` is a quieter zone cut into the night. */
 export function Panel({
   children,
   className,
@@ -16,7 +19,7 @@ export function Panel({
 }: { children: ReactNode; className?: string; tone?: "paper" | "table" } & HTMLMotionProps<"div">) {
   return (
     <motion.div
-      className={cx("rounded-panel", tone === "paper" ? "bg-paper" : "bg-paper/40", className)}
+      className={cx("notch", tone === "paper" ? "[--bg:var(--color-paper)]" : "[--bg:color-mix(in_oklab,var(--c2)_50%,var(--c1))]", className)}
       {...rest}
     >
       {children}
@@ -29,18 +32,18 @@ type Variant = "primary" | "secondary" | "quiet" | "danger";
 type Size = "sm" | "md" | "lg";
 
 const VARIANT: Record<Variant, string> = {
-  /** The one thing to do now. At most one per screen. */
-  primary: "bg-ink text-paper font-semibold enabled:hover:bg-ink/90",
+  /** The one thing to do now, the only warm button. At most one per screen. */
+  primary: "slab glow [--bg:var(--c8)] text-night",
   /** Everything else that is a real choice. */
-  secondary: "bg-paper text-ink font-medium ring-1 ring-inset ring-line enabled:hover:ring-ink",
+  secondary: "slab [--bg:var(--c3)] text-ink [--shine:12%]",
   /** Low-stakes, no box until hover. */
-  quiet: "bg-transparent text-ink font-medium enabled:hover:bg-ink/8",
-  danger: "bg-bad text-white font-semibold enabled:hover:brightness-95",
+  quiet: "bg-transparent text-ink enabled:hover:bg-ink/10",
+  danger: "slab [--bg:var(--color-bad)] text-night",
 };
 const SIZE: Record<Size, string> = {
-  sm: "min-h-10 px-3.5 text-sm",
-  md: "min-h-12 px-5 text-base",
-  lg: "min-h-14 px-7 text-lg",
+  sm: "min-h-9.5 px-3 text-sm",
+  md: "min-h-11 px-4 text-lg",
+  lg: "min-h-13 px-6 text-xl",
 };
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -51,26 +54,29 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
-  { variant = "primary", size = "md", full, icon, className, children, type = "button", ...rest },
+  { variant = "primary", size = "md", full, icon, className, children, type = "button", onClick, ...rest },
   ref
 ) {
   return (
-    <motion.button
+    <button
       ref={ref}
       type={type}
-      whileTap={rest.disabled ? undefined : { scale: 0.97 }}
+      onClick={(e) => {
+        playSound("click");
+        onClick?.(e);
+      }}
       className={cx(
-        "inline-flex items-center justify-center gap-2 rounded-control text-center leading-tight transition-[background,filter,box-shadow] disabled:cursor-not-allowed disabled:opacity-45",
+        "inline-flex items-center justify-center gap-2.5 text-center leading-none disabled:cursor-not-allowed disabled:[--bg:var(--c2)] disabled:text-soft",
         VARIANT[variant],
         SIZE[size],
-        full && "w-full",
+        full && (variant === "quiet" ? "w-full" : "w-[calc(100%-6px)]"),
         className
       )}
-      {...(rest as HTMLMotionProps<"button">)}
+      {...rest}
     >
-      {icon && <Icon name={icon} size={size === "lg" ? 22 : 18} />}
+      {icon && <Icon name={icon} size={size === "sm" ? 16.5 : 22} className="shrink-0" />}
       {children}
-    </motion.button>
+    </button>
   );
 });
 
@@ -79,7 +85,7 @@ export function IconButton({
   icon,
   label,
   className,
-  size = 20,
+  size = 22,
   ...rest
 }: { icon: IconName; label: string; size?: number } & ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
@@ -88,7 +94,7 @@ export function IconButton({
       aria-label={label}
       title={label}
       className={cx(
-        "grid h-11 w-11 shrink-0 place-items-center rounded-control text-ink transition hover:bg-ink/8 active:bg-ink/15 disabled:opacity-40",
+        "grid h-11 w-11 shrink-0 place-items-center text-ink hover:bg-ink/10 active:bg-ink/20 disabled:text-ink/35",
         className
       )}
       {...rest}
@@ -99,37 +105,27 @@ export function IconButton({
 }
 
 /* ── Avatar ─────────────────────────────────────────────────────────────── */
-/** A painted pebble: solid player colour, one of three cuts. */
+/** A player: their pebble spirit on a tile of their colour. */
 export function Avatar({
-  emoji,
+  spirit,
   color,
   size = 44,
   dim,
   ring,
 }: {
-  emoji: string;
+  spirit: SpiritId;
   color: string;
   size?: number;
   dim?: boolean;
-  /** Ink outline: this player is the active one. */
+  /** This player is the one who must act: warm frame, and the pebble hops. */
   ring?: boolean;
 }) {
-  const cut = ["pebble-a", "pebble-b", "pebble-c"][(emoji.codePointAt(0) ?? 0) % 3];
   return (
-    <span
-      className={cx("relative inline-grid shrink-0 select-none place-items-center leading-none", cut)}
-      style={{
-        width: size,
-        height: size,
-        fontSize: size * 0.54,
-        background: color,
-        boxShadow: ring ? "0 0 0 2px #fff, 0 0 0 4.5px var(--color-ink)" : "0 0 0 2px #fff",
-        opacity: dim ? 0.45 : 1,
-        filter: dim ? "grayscale(0.7)" : undefined,
-        transition: "opacity .25s, filter .25s",
-      }}
-    >
-      {emoji}
+    <span className={cx("relative inline-block shrink-0 select-none", dim && "opacity-45 grayscale")} style={{ width: size, height: size }}>
+      <span className={cx("block", ring && "animate-turn")}>
+        <Portrait spirit={spirit} color={color} size={size} />
+      </span>
+      {ring && <span className="absolute -inset-1 border-3 border-hot" />}
     </span>
   );
 }
@@ -145,14 +141,14 @@ export function Badge({
   className?: string;
 }) {
   const TONE = {
-    plain: "bg-ink/8 text-ink",
-    ink: "bg-ink text-paper",
-    good: "bg-good text-white",
-    bad: "bg-bad text-white",
-    warn: "bg-warn text-white",
+    plain: "bg-ink/12 text-ink",
+    ink: "bg-ink text-night",
+    good: "bg-good text-night",
+    bad: "bg-bad text-night",
+    warn: "bg-warn text-night",
   };
   return (
-    <span className={cx("inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold", TONE[tone], className)}>
+    <span className={cx("inline-flex items-center gap-1 px-2 py-0.5 text-xs leading-tight", TONE[tone], className)}>
       {children}
     </span>
   );
@@ -165,7 +161,7 @@ export const TextField = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLIn
       <input
         ref={ref}
         className={cx(
-          "min-h-12 w-full min-w-0 rounded-control border-2 border-line bg-paper px-4 text-ink outline-none transition placeholder:text-ink/55 focus:border-ink disabled:opacity-50",
+          "min-h-12 w-full min-w-0 border-3 border-ink/45 bg-night px-3.5 text-lg text-ink caret-hot outline-none placeholder:text-soft focus:border-hot disabled:opacity-50",
           className
         )}
         {...rest}
@@ -191,7 +187,7 @@ export function Segmented<T extends string | number>({
   className?: string;
 }) {
   return (
-    <div role="radiogroup" aria-label={label} className={cx("flex gap-1 rounded-control bg-ink/8 p-1", className)}>
+    <div role="radiogroup" aria-label={label} className={cx("flex gap-1 bg-night p-1", className)}>
       {options.map((o) => (
         <button
           key={o.value}
@@ -201,8 +197,8 @@ export function Segmented<T extends string | number>({
           disabled={disabled}
           onClick={() => onChange(o.value)}
           className={cx(
-            "min-h-10 flex-1 rounded-[0.65rem] px-2.5 text-sm font-medium transition",
-            o.value === value ? "bg-ink text-paper" : "text-ink enabled:hover:bg-ink/8",
+            "min-h-10 flex-1 px-2 text-sm leading-none",
+            o.value === value ? "bg-ink text-night" : "text-ink enabled:hover:bg-ink/12",
             disabled && "cursor-default"
           )}
         >
@@ -239,11 +235,10 @@ export function Toggle({
         aria-label={label}
         disabled={disabled}
         onClick={() => onChange(!value)}
-        className={cx("relative h-7 w-12 shrink-0 rounded-full transition disabled:opacity-60", value ? "bg-ink" : "bg-ink/25")}
+        className={cx("relative h-8 w-14 shrink-0 border-3 disabled:opacity-60", value ? "border-hot bg-hot" : "border-soft bg-night")}
       >
         <span
-          className="absolute left-1 top-1 h-5 w-5 rounded-full bg-paper transition-transform"
-          style={{ transform: value ? "translateX(1.25rem)" : undefined }}
+          className={cx("absolute left-0.5 top-0.5 h-5.5 w-5.5 transition-transform [transition-timing-function:steps(3)]", value ? "translate-x-6 bg-night" : "bg-soft")}
         />
       </button>
     </label>
@@ -287,6 +282,39 @@ export function Stepper({
           <IconButton icon="plus" label={`${label} +`} disabled={value >= max} onClick={() => onChange(Math.min(max, value + step))} />
         </span>
       )}
+    </div>
+  );
+}
+
+/** A level from 0 to `max`: a row of blocks to drag or tap, with - and + at each
+ *  end. A real range input lies on top, so keys and screen readers work. */
+export function Level({ label, icon, value, max, off, onChange }: { label: string; icon: IconName; value: number; max: number; off?: boolean; onChange: (v: number) => void }) {
+  return (
+    <div>
+      <div className="flex items-center justify-between gap-3">
+        <span className="flex items-center gap-2.5"><Icon name={icon} />{label}</span>
+        <span className="text-lg leading-none" aria-hidden>{off ? 0 : value}</span>
+      </div>
+      <div className="mt-1 flex items-center gap-1">
+        <IconButton icon="minus" label={`${label} -`} disabled={value <= 0} onClick={() => onChange(value - 1)} className="-ml-2" />
+        <div className="relative h-11 flex-1 has-focus-visible:outline-3 has-focus-visible:outline-hot">
+          <div className="flex h-full items-center gap-1" aria-hidden>
+            {Array.from({ length: max }, (_, i) => (
+              <span key={i} className={cx("flex-1", i < value && !off ? "bg-hot" : "bg-ink/20")} style={{ height: `${36 + (i / max) * 52}%` }} />
+            ))}
+          </div>
+          <input
+            type="range"
+            min={0}
+            max={max}
+            value={off ? 0 : value}
+            aria-label={label}
+            onChange={(e) => onChange(+e.target.value)}
+            className="absolute -inset-x-2 inset-y-0 w-[calc(100%+1rem)] cursor-pointer opacity-0"
+          />
+        </div>
+        <IconButton icon="plus" label={`${label} +`} disabled={value >= max && !off} onClick={() => onChange(value + 1)} className="-mr-2" />
+      </div>
     </div>
   );
 }

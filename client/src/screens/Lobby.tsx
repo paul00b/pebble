@@ -1,20 +1,21 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Avatar, Badge, Button, IconButton, Panel, Segmented, cx } from "@/components/primitives";
+import { Camp } from "@/components/Camp";
 import { Chat } from "@/components/Chat";
 import { ConfettiBurst } from "@/components/Celebration";
 import { ConnectionBadge } from "@/components/ConnectionBadge";
-import { LanguageToggle } from "@/components/LanguageToggle";
-import { PlayerList } from "@/components/PlayerList";
+import { KickSheet, PlayerList } from "@/components/PlayerList";
 import { RoomCodePill, useInvite } from "@/components/RoomCodePill";
 import { RulesContent, RulesSheet } from "@/components/Rules";
 import { Sheet } from "@/components/Sheet";
-import { SoundToggle } from "@/components/SoundToggle";
-import { PebbleGlyph, Wordmark } from "@/components/Wordmark";
+import { Settings } from "@/components/Settings";
+import { Wordmark } from "@/components/Wordmark";
 import { GamePlay } from "@/games/GamePlay";
 import { GameSettings, hasSettings } from "./GameSettings";
 import { useStore } from "@/lib/store";
-import { TABLE, useTable } from "@/lib/theme";
+import { playSound } from "@/lib/sound";
+import { GameRune } from "@/pixel/react";
 import { useT } from "@/lib/useT";
 import { GAMES, gameById, type GameMeta, type Player, type RoomState } from "@shared";
 
@@ -51,11 +52,11 @@ function Waiting({
   const { invite } = useInvite(room.code);
   const [sheet, setSheet] = useState<Panel>(null);
   const [tab, setTab] = useState<"rules" | "settings">("rules");
+  const [target, setTarget] = useState<Player | null>(null);
   const isHost = room.hostId === youId;
   const game = gameById(room.selectedGame);
   const tunable = hasSettings(game.id);
 
-  useTable(game.id); // the whole room takes the colour of the picked game
   useTapConfetti(!sandboxOpen && !sheet);
   const unread = useUnread(room.chat.length, sheet === "chat");
 
@@ -66,13 +67,13 @@ function Waiting({
 
       <header className="flex h-15 shrink-0 items-center justify-between gap-2 short:h-13">
         <span className="hidden sm:block"><Wordmark /></span>
-        <span className="sm:hidden"><PebbleGlyph size={34} /></span>
+        <span className="sm:hidden"><Wordmark compact /></span>
         <RoomCodePill code={room.code} />
         <div className="flex items-center">
           <span className="relative lg:hidden">
             <IconButton icon="chat" label={t("lobby.chat")} onClick={() => setSheet("chat")} />
             {unread > 0 && (
-              <span className="pebble pointer-events-none absolute right-0.5 top-0.5 grid h-5 min-w-5 place-items-center bg-ink px-1 text-xs font-bold text-paper">
+              <span className="pointer-events-none absolute right-0 top-0 grid h-5 min-w-5 place-items-center bg-hot px-1 text-sm leading-none text-night">
                 {unread}
               </span>
             )}
@@ -81,29 +82,40 @@ function Waiting({
         </div>
       </header>
 
-      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] gap-2 lg:grid-cols-[17rem_minmax(0,1fr)_23rem] lg:grid-rows-1 lg:gap-5 lg:pb-5">
-        {/* ── People ─────────────────────────────────────────────────────── */}
-        <section className="flex min-h-0 flex-col lg:gap-4" aria-label={t("lobby.players")}>
-          <div className="min-h-0 lg:max-h-[55%] lg:shrink-0 lg:overflow-y-auto">
-            <PlayerList players={room.players} hostId={room.hostId} isHost={isHost} onInvite={invite} />
-          </div>
-          <Panel className="sandbox-solid hidden min-h-0 flex-1 flex-col p-4 lg:flex">
-            <h2 className="font-semibold">{t("lobby.chat")}</h2>
-            <Chat room={room} />
-          </Panel>
-        </section>
+      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] gap-2 lg:grid-cols-[minmax(0,1fr)_24rem] lg:gap-6 lg:pb-5 xl:grid-cols-[18rem_minmax(0,1fr)_25rem]">
+        <Panel className="sandbox-solid hidden min-h-0 flex-col p-4 xl:flex">
+          <h2 className="text-xl">{t("lobby.chat")}</h2>
+          <Chat room={room} />
+        </Panel>
 
-        {/* ── The shelf ──────────────────────────────────────────────────── */}
-        <section className="flex min-h-0 flex-col" aria-label={t("lobby.chooseGame")}>
+        <section className="flex min-h-0 flex-col" aria-label={t("lobby.players")}>
+          {/* ── Everybody around the fire ─────────────────────────────────── */}
+          <div className="relative -mx-3 shrink-0 sm:-mx-5 lg:mx-0 short:hidden">
+            <Camp
+              players={room.players}
+              hostId={room.hostId}
+              onPick={isHost ? setTarget : undefined}
+              className={room.players.length > 8 ? "h-[clamp(13rem,34dvh,20rem)]" : "h-[clamp(10.5rem,27dvh,18rem)]"}
+            />
+            {room.players.length === 1 && (
+              <div className="absolute inset-x-0 top-3 flex flex-col items-center gap-2 px-4 text-center">
+                <p className="bg-night/80 px-2 text-lg leading-tight">{t("lobby.alone")}</p>
+                <Button size="sm" variant="secondary" icon="share" onClick={invite}>{t("lobby.invite")}</Button>
+              </div>
+            )}
+          </div>
+          <PlayerList className="hidden short:flex" players={room.players} hostId={room.hostId} onPick={isHost ? setTarget : undefined} onInvite={invite} />
+
+          {/* ── The shelf ─────────────────────────────────────────────────── */}
           <div className="flex min-h-11 shrink-0 items-center justify-between gap-2">
-            <h2 className="font-semibold">{isHost ? t("lobby.chooseGame") : t("lobby.voteHint")}</h2>
+            <h2 className="text-lg leading-none">{isHost ? t("lobby.chooseGame") : t("lobby.voteHint")}</h2>
             {isHost && (
               <Button variant="quiet" size="sm" icon="dice" onClick={randomGame} className="-mr-2">
                 {t("lobby.random")}
               </Button>
             )}
           </div>
-          <ul className="-mx-1 grid min-h-0 flex-1 auto-rows-min grid-cols-3 gap-2 overflow-y-auto overscroll-contain px-1 pb-3 pt-1.5 min-[30rem]:grid-cols-4 md:grid-cols-5 lg:grid-cols-3 xl:grid-cols-4 short:grid-cols-6">
+          <ul className="-mx-2 grid min-h-0 flex-1 auto-rows-min grid-cols-3 gap-2.5 overflow-y-auto overscroll-contain px-2 pb-3 pt-2 min-[30rem]:grid-cols-4 md:grid-cols-5 short:grid-cols-6">
             {GAMES.map((g) => (
               <li key={g.id}>
                 <GameTile game={g} room={room} isHost={isHost} />
@@ -115,8 +127,8 @@ function Waiting({
         {/* ── The picked game, desktop: rules in full view while you wait ── */}
         <Panel className="sandbox-solid hidden min-h-0 flex-col overflow-hidden lg:flex">
           <div className="shrink-0 px-5 pt-5">
-            <h2 className="font-display text-3xl leading-none">{t(`game.${game.id}.name`)}</h2>
-            <p className="mt-1.5 text-soft">
+            <div className="flex items-center gap-3"><GameRune game={game.id} size={60} lit /><h2 className="text-3xl leading-none">{t(`game.${game.id}.name`)}</h2></div>
+            <p className="mt-2 text-soft">
               {t("game.players", { min: game.minPlayers, max: game.maxPlayers })}, {t(`game.${game.id}.duration`)}
             </p>
             {tunable && (
@@ -145,10 +157,11 @@ function Waiting({
       </div>
 
       {/* ── The picked game, phone: always at thumb reach ──────────────────── */}
-      <div className="-mx-3 shrink-0 bg-paper px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2.5 sm:-mx-5 sm:px-5 lg:hidden short:flex short:items-center short:gap-3 short:pb-2 short:pt-2">
-        <div className="mb-2 flex items-center gap-2 short:mb-0 short:flex-1">
+      <div className="-mx-3 shrink-0 border-t-3 border-ink/25 bg-paper px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2.5 sm:-mx-5 sm:px-5 lg:hidden short:flex short:items-center short:gap-3 short:pb-2 short:pt-2">
+        <div className="mb-4 flex items-center gap-2 short:mb-0 short:flex-1">
+          <GameRune game={game.id} size={38} lit />
           <div className="min-w-0 flex-1">
-            <h2 className="truncate font-display text-xl leading-tight">{t(`game.${game.id}.name`)}</h2>
+            <h2 className="truncate text-xl leading-none">{t(`game.${game.id}.name`)}</h2>
             <p className="truncate text-sm leading-tight text-soft">
               {t("game.players", { min: game.minPlayers, max: game.maxPlayers })}, {t(`game.${game.id}.duration`)}
             </p>
@@ -172,10 +185,7 @@ function Waiting({
         <div className="flex h-[55dvh] flex-col"><Chat room={room} /></div>
       </Sheet>
       <Sheet open={sheet === "menu"} onClose={() => setSheet(null)} title={t("common.menu")}>
-        <div className="mb-3 flex items-center justify-between">
-          <span>{t("common.soundAndLanguage")}</span>
-          <span className="flex"><SoundToggle /><LanguageToggle /></span>
-        </div>
+        <div className="mb-5"><Settings /></div>
         <div className="flex flex-col gap-2">
           <Button
             variant="secondary"
@@ -185,11 +195,12 @@ function Waiting({
               onSandbox();
             }}
           >
-            🧩 {t("landing.sandbox")}
+            {t("landing.sandbox")}
           </Button>
           <Button variant="secondary" full icon="leave" onClick={onLeave}>{t("common.leaveRoom")}</Button>
         </div>
       </Sheet>
+      <KickSheet target={target} onClose={() => setTarget(null)} />
     </div>
   );
 }
@@ -209,7 +220,7 @@ function StartButton({ room, isHost }: { room: RoomState; isHost: boolean }) {
   if (!isHost) {
     const host = room.players.find((p) => p.id === room.hostId);
     return (
-      <p className="grid min-h-12 place-items-center text-balance text-center font-medium leading-tight">
+      <p className="grid min-h-12 place-items-center text-balance text-center text-lg leading-tight">
         {missing > 0 ? t(missing === 1 ? "lobby.missingOne" : "lobby.missing", { n: missing }) : t("lobby.waitingStart", { name: host?.name ?? "…" })}
       </p>
     );
@@ -257,26 +268,24 @@ function GameTile({ game: g, room, isHost }: { game: GameMeta; room: RoomState; 
       aria-pressed={isHost ? picked : mine}
       onClick={() => {
         vote(g.id);
+        playSound("land", { k: 0.7 });
         if (isHost) selectGame(g.id);
       }}
       className={cx(
-        "piece sandbox-solid relative flex h-full w-full flex-col items-center gap-1.5 rounded-panel px-1.5 pb-2.5 pt-3 text-center",
-        picked && "outline-3 outline-ink",
-        !picked && mine && "outline-2 outline-dashed outline-ink"
+        "sandbox-solid relative flex h-full w-full flex-col items-center gap-1.5 bg-paper px-1 pb-2 pt-2.5 text-center",
+        picked ? "outline-3 outline-hot" : mine ? "outline-3 outline-dashed outline-ink/70" : "hover:outline-3 hover:outline-ink/30"
       )}
     >
-      <span className="pebble-b grid h-12 w-14 place-items-center text-3xl leading-none" style={{ background: TABLE[g.id] }} aria-hidden>
-        {g.emoji}
-      </span>
-      <span className="text-balance text-sm font-semibold leading-tight sm:text-base">{t(`game.${g.id}.name`)}</span>
-      <span className="text-xs leading-tight text-soft">
+      <GameRune game={g.id} size={60} lit={picked} />
+      <span className={cx("text-balance text-base leading-none sm:text-lg", picked && "text-hot")}>{t(`game.${g.id}.name`)}</span>
+      <span className={cx("text-xs leading-tight", fits ? "text-soft" : "text-bad")}>
         {fits ? t(`game.${g.id}.duration`) : n < g.minPlayers ? t("lobby.from", { n: g.minPlayers }) : t("lobby.upTo", { n: g.maxPlayers })}
       </span>
-      <span className="absolute -right-1 -top-1.5 flex -space-x-2">
+      <span className="absolute -right-1.5 -top-2 flex -space-x-1.5">
         <AnimatePresence>
           {voters.slice(0, 4).map((p) => (
             <motion.span key={p.id} initial={{ scale: 0 }} animate={{ scale: 1 }} exit={{ scale: 0 }} title={p.name}>
-              <Avatar emoji={p.avatar} color={p.color} size={24} />
+              <Avatar spirit={p.avatar} color={p.color} size={24} />
             </motion.span>
           ))}
         </AnimatePresence>

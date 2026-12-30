@@ -2,21 +2,18 @@
 // (Designed to coexist with optional accounts later: an account would simply
 //  supply the same fields from the server instead of localStorage.)
 
-import type { PlayerIdentity } from "@shared";
+import { SPIRITS, toSpirit, type PlayerIdentity } from "@shared";
 
 const KEY = "pebble.identity.v1";
 
-export const AVATARS = [
-  "🦊", "🐧", "🐸", "🦉", "🐙", "🦄", "🐳", "🦁",
-  "🐼", "🦖", "🐝", "🦜", "🐲", "🦩", "🐺", "🦚",
-];
-
+/** Tiles behind the pebbles: far enough apart to tell eight people from each other,
+ *  light enough for the dark stones to stand out. */
 export const COLORS = [
-  "#6ee7d6", "#7dd3fc", "#a78bfa", "#f4a8c7",
-  "#fbbf72", "#86efac", "#fca5a5", "#c4b5fd",
+  "#7fd1c0", "#86bdf0", "#a893ec", "#f09cc0",
+  "#f0b45c", "#9ccb74", "#ec7f78", "#e6dcc4",
 ];
 
-function randomOf<T>(arr: T[]): T {
+function randomOf<T>(arr: readonly T[]): T {
   return arr[Math.floor(Math.random() * arr.length)];
 }
 
@@ -32,7 +29,7 @@ function freshIdentity(): PlayerIdentity {
   return {
     sessionId: newSessionId(),
     name: "",
-    avatar: randomOf(AVATARS),
+    avatar: randomOf(SPIRITS),
     color: randomOf(COLORS),
   };
 }
@@ -42,7 +39,10 @@ export function loadIdentity(): PlayerIdentity {
     const raw = localStorage.getItem(KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<PlayerIdentity>;
-      if (typeof parsed.sessionId === "string" && parsed.sessionId.length >= 6) return { ...freshIdentity(), ...parsed } as PlayerIdentity;
+      if (typeof parsed.sessionId === "string" && parsed.sessionId.length >= 6) {
+        const id = { ...freshIdentity(), ...parsed } as PlayerIdentity;
+        return { ...id, avatar: toSpirit(id.avatar) };
+      }
     }
   } catch {
     /* ignore corrupt storage */

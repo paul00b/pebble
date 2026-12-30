@@ -13,38 +13,38 @@ export function RulesContent({ game, refs = true }: { game: GameId; refs?: boole
   if (!r) return null;
   return (
     <div className="flex flex-col gap-5">
-      <p className="text-lg font-semibold leading-snug">{r.goal}</p>
+      <p className="text-lg leading-tight">{r.goal}</p>
 
       <ol className="flex flex-col gap-3.5">
         {r.steps.map((s) => (
           <li key={s.title} className="flex gap-3">
-            <span className="pebble grid h-10 w-10 shrink-0 place-items-center bg-table text-xl" aria-hidden>
+            <span className="grid h-10 w-10 shrink-0 place-items-center bg-night text-xl leading-none" aria-hidden>
               {s.icon}
             </span>
             <div className="min-w-0">
-              <h4 className="font-semibold leading-snug">{s.title}</h4>
-              <p className="leading-snug text-soft">{s.text}</p>
+              <h4 className="text-hot">{s.title}</h4>
+              <p className="text-ink/85">{s.text}</p>
             </div>
           </li>
         ))}
       </ol>
 
-      <div className="rounded-control bg-table/40 px-4 py-3 leading-snug">
-        <span className="font-semibold">{t("rules.end")} </span>
+      <div className="bg-night px-4 py-3">
+        <span className="text-hot">{t("rules.end")} </span>
         {r.end}
       </div>
 
       {refs &&
         r.refs?.map((ref) => (
           <section key={ref.title}>
-            <h3 className="mb-1.5 text-lg font-semibold">{ref.title}</h3>
+            <h3 className="mb-1.5 text-xl">{ref.title}</h3>
             <ul className="divide-y divide-line">
               {ref.items.map((it) => (
-                <li key={it.label} className="grid grid-cols-[2rem_1fr] gap-x-2 py-2 leading-snug">
+                <li key={it.label} className="grid grid-cols-[2rem_1fr] gap-x-2 py-2 ">
                   <span className="text-xl leading-6" aria-hidden>{it.icon}</span>
                   <span>
-                    <span className="font-semibold">{it.label}</span>
-                    <span className="block text-soft">{it.text}</span>
+                    <span className="text-hot">{it.label}</span>
+                    <span className="block text-ink/85">{it.text}</span>
                   </span>
                 </li>
               ))}
@@ -53,8 +53,8 @@ export function RulesContent({ game, refs = true }: { game: GameId; refs?: boole
         ))}
 
       {r.tip && (
-        <p className="leading-snug text-soft">
-          <span className="font-semibold text-ink">{t("rules.tip")} </span>
+        <p className="text-ink/85">
+          <span className="text-hot">{t("rules.tip")} </span>
           {r.tip}
         </p>
       )}

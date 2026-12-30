@@ -44,7 +44,7 @@ export function Sheet({
     <AnimatePresence>
       {open && (
         <motion.div
-          className="fixed inset-x-0 top-0 z-50 flex h-[var(--app-h,100dvh)] items-end justify-center bg-ink/55 sm:items-center sm:p-4"
+          className="fixed inset-x-0 top-0 z-50 flex h-[var(--app-h,100dvh)] items-end justify-center bg-night/75 sm:items-center sm:p-4"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -62,17 +62,17 @@ export function Sheet({
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: 24, opacity: 0 }}
             transition={{ type: "spring", stiffness: 420, damping: 36 }}
-            className={`flex max-h-[92%] w-full flex-col overflow-hidden rounded-t-3xl bg-paper text-ink outline-none sm:max-h-[90%] sm:rounded-3xl ${
+            className={`flex max-h-[92%] w-full flex-col overflow-hidden border-t-3 border-ink bg-paper text-ink outline-none sm:max-h-[90%] sm:border-3 ${
               wide ? "sm:max-w-2xl" : "sm:max-w-md"
             }`}
           >
             {(title || onClose) && (
               <div className="flex shrink-0 items-center justify-between gap-3 pb-1 pl-5 pr-2 pt-3">
-                <h2 className="min-w-0 font-display text-2xl leading-tight">{title}</h2>
+                <h2 className="min-w-0 text-2xl leading-tight">{title}</h2>
                 {onClose && <IconButton icon="close" label={t("common.close")} onClick={onClose} />}
               </div>
             )}
-            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-5 pt-1">{children}</div>
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-6 pt-1">{children}</div>
             {footer && (
               <div className="shrink-0 border-t border-line px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">{footer}</div>
             )}

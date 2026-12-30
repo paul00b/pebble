@@ -4,7 +4,7 @@
 
 import { ENGINES } from "./games/registry.js";
 import type { DrawOp, GameAction, GameId, Language, SandboxOp } from "../../shared/src/index.js";
-import type { PlayerIdentity } from "../../shared/src/index.js";
+import { toSpirit, type PlayerIdentity } from "../../shared/src/index.js";
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
@@ -40,12 +40,10 @@ export function cleanIdentity(raw: unknown): PlayerIdentity | null {
   if (!isObject(raw)) return null;
   const { sessionId } = raw;
   if (typeof sessionId !== "string" || sessionId.length < 6 || sessionId.length > 100) return null;
-  const avatar = cleanText(raw.avatar, 8);
   return {
     sessionId,
     name: cleanText(raw.name, 24),
-    // An avatar is an emoji: anything holding plain letters is not one.
-    avatar: avatar && !/[a-z<>]/i.test(avatar) ? avatar : "🐧",
+    avatar: toSpirit(raw.avatar), // one of ours, whatever was sent
     color: isColor(raw.color) ? raw.color : "#6ee7d6",
   };
 }

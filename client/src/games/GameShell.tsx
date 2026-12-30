@@ -1,14 +1,14 @@
 import { useState, type ReactNode } from "react";
-import { gameById, type GameId } from "@shared";
+import type { GameId } from "@shared";
 import { Button, IconButton, cx } from "@/components/primitives";
 import { Sheet } from "@/components/Sheet";
 import { RulesSheet } from "@/components/Rules";
 import { ConnectionBadge } from "@/components/ConnectionBadge";
-import { LanguageToggle } from "@/components/LanguageToggle";
+import { Settings } from "@/components/Settings";
+import { GameRune } from "@/pixel/react";
 import { SoundToggle } from "@/components/SoundToggle";
 import { rulesFor } from "@/rules";
 import { useStore } from "@/lib/store";
-import { useTable } from "@/lib/theme";
 import { useT } from "@/lib/useT";
 
 const SEEN_KEY = "pebble.rulesSeen";
@@ -47,7 +47,6 @@ export function GameShell({
   children: ReactNode;
 }) {
   const t = useT();
-  useTable(game);
   const locale = useStore((s) => s.locale);
   const [sheet, setSheet] = useState<null | "rules" | "menu" | "end" | "leave">(null);
   const [coach, setCoach] = useState(() => !seenGames().includes(game));
@@ -66,9 +65,9 @@ export function GameShell({
     <div data-app-frame className="flex h-[var(--app-h,100dvh)] flex-col overflow-hidden pt-[env(safe-area-inset-top)]">
       <ConnectionBadge />
       <header className="mx-auto flex h-13 w-full max-w-6xl shrink-0 items-center justify-between gap-2 pl-4 pr-1.5 short:h-11">
-        <h1 className="flex min-w-0 items-center gap-2 font-display text-xl leading-none">
-          <span aria-hidden>{gameById(game).emoji}</span>
-          <span className={cx("truncate", t(`game.${game}.name`).length > 12 && "max-sm:text-base")}>{t(`game.${game}.name`)}</span>
+        <h1 className="flex min-w-0 items-center gap-2 text-2xl leading-none">
+          <GameRune game={game} size={32} lit />
+          <span className={cx("truncate", t(`game.${game}.name`).length > 12 && "max-sm:text-lg")}>{t(`game.${game}.name`)}</span>
         </h1>
         <div className="flex items-center">
           <Button variant="secondary" size="sm" icon="help" onClick={openRules} className="mr-1">
@@ -82,7 +81,7 @@ export function GameShell({
       {/* First time with this game on this device: the goal, without blocking. */}
       {coach && goal && !over && (
         <div className="mx-auto w-full max-w-6xl shrink-0 px-3 pb-2 short:hidden [@media(max-height:650px)]:hidden">
-          <div className="flex items-center gap-2 rounded-control bg-paper py-1.5 pl-3.5 pr-1">
+          <div className="rim flex items-center gap-2 bg-paper py-1.5 pl-3.5 pr-1">
             <p className="min-w-0 flex-1 text-sm leading-snug">{goal}</p>
             {/* On a phone the Rules button sits right above; the goal gets the width. */}
             <Button variant="quiet" size="sm" onClick={openRules} className="shrink-0 underline underline-offset-4 max-sm:hidden">
@@ -102,13 +101,7 @@ export function GameShell({
       <RulesSheet game={game} open={sheet === "rules"} onClose={() => setSheet(null)} />
 
       <Sheet open={sheet === "menu"} onClose={() => setSheet(null)} title={t("common.menu")}>
-        <div className="mb-3 flex items-center justify-between">
-          <span>{t("common.soundAndLanguage")}</span>
-          <span className="flex">
-            <SoundToggle />
-            <LanguageToggle />
-          </span>
-        </div>
+        <div className="mb-5"><Settings /></div>
         <div className="flex flex-col gap-2">
           {isHost && onEndGame && (
             <Button variant="secondary" full icon="flag" onClick={() => setSheet("end")}>

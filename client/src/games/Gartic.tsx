@@ -229,7 +229,7 @@ function Side({ room, game, players, searching }: Props & { searching: boolean }
       <ul className="hidden max-h-[60%] shrink-0 overflow-y-auto rounded-panel bg-paper px-3 py-1 lg:block">
         {board.map((p) => (
           <motion.li layout="position" key={p.id} className="flex min-h-9 items-center gap-2.5 border-b border-line last:border-0">
-            <Avatar emoji={players[p.id].avatar} color={players[p.id].color} size={24} />
+            <Avatar spirit={players[p.id].avatar} color={players[p.id].color} size={24} />
             <span className="min-w-0 flex-1 truncate font-semibold">{p.id === youId ? t("common.youCap") : players[p.id].name}</span>
             {p.id === game.drawerId ? <span aria-hidden>✏️</span> : p.guessed && <span className="text-sm">{t("ga.secs", { s: secs(p.foundMs) })}</span>}
             {reveal && p.gained > 0 && <span className="text-sm font-bold text-good">+{p.gained}</span>}
@@ -248,7 +248,7 @@ function Side({ room, game, players, searching }: Props & { searching: boolean }
               <GuessField key={game.round} messages={game.messages} />
             ) : (
               game.youGuessed && (
-                <p role="status" className="grid min-h-12 place-items-center rounded-control bg-good px-3 text-center font-semibold text-white short:min-h-11">
+                <p role="status" className="grid min-h-12 place-items-center rounded-control bg-good px-3 text-center font-semibold text-night short:min-h-11">
                   {t("ga.youFound", { s: secs(me?.foundMs), n: me?.gained ?? 0 })}
                 </p>
               )
@@ -281,11 +281,11 @@ function Feed({ messages, players }: { messages: GarticMessage[]; players: Playe
             animate={{ opacity: 1, scale: 1 }}
             transition={{ duration: 0.18 }}
             className={cx(
-              "flex max-w-full shrink-0 items-center gap-1.5 rounded-full py-1 pl-1 pr-3 text-sm leading-tight",
-              m.correct ? "bg-good font-semibold text-white" : m.close ? "bg-ink font-semibold text-paper" : "bg-paper/60"
+              "flex max-w-full shrink-0 items-center gap-1.5  py-1 pl-1 pr-3 text-sm leading-tight",
+              m.correct ? "bg-good font-semibold text-night" : m.close ? "bg-ink text-night" : "bg-paper/60"
             )}
           >
-            <Avatar emoji={players[m.playerId].avatar} color={players[m.playerId].color} size={22} />
+            <Avatar spirit={players[m.playerId].avatar} color={players[m.playerId].color} size={22} />
             <span className="truncate">
               {m.correct ? t("ga.found", { name: m.playerId === youId ? t("common.youCap") : players[m.playerId].name }) : m.text}
               {m.close && `, ${t("ga.closeShort").toLowerCase()}`}
@@ -344,7 +344,7 @@ function GuessField({ messages }: { messages: GarticMessage[] }) {
             autoCapitalize="none"
             spellCheck={false}
             enterKeyHint="send"
-            className={cx("border-[3px] border-ink! text-lg! outline-none! font-semibold placeholder:font-medium short:min-h-11", last?.close && "bg-[#ffe066]! placeholder:text-ink")}
+            className={cx("border-[3px] border-ink! text-lg! outline-none! font-semibold placeholder:font-medium short:min-h-11", last?.close && "print bg-[var(--hue-yellow)]! placeholder:text-ink")}
           />
       </motion.div>
       <Button type="submit" disabled={!guess.trim()} onPointerDown={(e) => e.preventDefault()} className="px-4 short:min-h-11">

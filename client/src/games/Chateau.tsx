@@ -172,7 +172,7 @@ function Table({ room, game }: { room: RoomState; game: ChateauView }) {
               type="button"
               aria-pressed={shown === d}
               onClick={() => setShown(d)}
-              className={cx("flex min-h-10 flex-auto items-center justify-center gap-1 rounded-control px-1.5 font-semibold", shown === d ? "bg-paper" : "bg-paper/40")}
+              className={cx("flex min-h-10 flex-auto items-center justify-center gap-1 rounded-control px-1.5 font-semibold", shown === d ? "bg-paper" : "bg-paper/50")}
             >
               <RowName deck={d} open={open === d} />
             </button>
@@ -322,7 +322,7 @@ function RowName({ deck, open }: { deck: ChateauDeck; open: boolean }) {
       <span aria-hidden className="max-[350px]:hidden">{deckEmoji(deck)}</span>
       {deckName(t, deck)}
       {open ? (
-        <motion.span layoutId="messenger" className="whitespace-nowrap rounded-full bg-ink px-2 py-0.5 text-xs font-semibold text-paper">
+        <motion.span layoutId="messenger" className="whitespace-nowrap  bg-hot px-2 py-0.5 text-xs text-night">
           📜 {t("ch.isOpen")}
         </motion.span>
       ) : (
@@ -365,7 +365,7 @@ function MyPurse({
         {sales.length > 0 && (
           <div className="flex flex-wrap gap-1 text-sm font-semibold">
             {sales.map(({ d, n }) => (
-              <span key={d} className="rounded-md px-1" style={{ background: DECK_PAPER[d] }} title={t("ch.discount", { n, deck: deckName(t, d) })}>
+              <span key={d} className="print rounded-md px-1" style={{ background: DECK_PAPER[d] }} title={t("ch.discount", { n, deck: deckName(t, d) })}>
                 <span aria-hidden>−{n}{deckEmoji(d)}</span>
                 <span className="sr-only">{t("ch.discount", { n, deck: deckName(t, d) })}</span>
               </span>
@@ -426,7 +426,7 @@ function PickPanel({
       transition={{ duration: 0.18 }}
       className="flex min-h-0 w-full flex-1 flex-col overflow-hidden rounded-panel bg-paper"
     >
-      <div className="flex shrink-0 items-center gap-2 pl-3" style={{ background: DECK_PAPER[card.deck] }}>
+      <div className="print flex shrink-0 items-center gap-2 pl-3" style={{ background: DECK_PAPER[card.deck] }}>
         <h3 className="min-w-0 flex-1 truncate font-bold leading-tight">{card.name}</h3>
         <span className="flex text-base">{card.shields.map((s, i) => <Shield key={i} of={s} />)}</span>
         <IconButton icon="back" label={t("ch.back")} onClick={onBack} />
@@ -470,7 +470,7 @@ const Choice = ({ on, disabled, onClick, label, children }: { on: boolean; disab
     onClick={onClick}
     className={cx(
       "min-h-11 flex-1 rounded-control px-2 text-sm leading-tight ring-inset",
-      on ? "bg-ink text-paper" : "bg-paper ring-1 ring-line",
+      on ? "bg-ink text-night" : "bg-paper ring-1 ring-line",
       disabled && "cursor-not-allowed bg-ink/8"
     )}
   >
@@ -596,9 +596,9 @@ function Final({ room, game }: { room: RoomState; game: ChateauView }) {
                 type="button"
                 aria-pressed={p.id === shown.p.id}
                 onClick={() => setViewed(p.id)}
-                className={cx("flex min-h-11 shrink-0 items-center gap-2 rounded-control px-2.5 text-sm font-semibold", p.id === shown.p.id ? "bg-ink text-paper" : "bg-ink/8")}
+                className={cx("flex min-h-11 shrink-0 items-center gap-2 rounded-control px-2.5 text-sm font-semibold", p.id === shown.p.id ? "bg-ink text-night" : "bg-ink/8")}
               >
-                <Avatar emoji={player.avatar} color={player.color} size={26} />
+                <Avatar spirit={player.avatar} color={player.color} size={26} />
                 <span className="max-w-28 truncate">{p.id === youId ? t("common.youCap") : player.name}</span>
               </button>
             ))}

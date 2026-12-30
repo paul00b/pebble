@@ -15,12 +15,12 @@ type T = ReturnType<typeof useT>;
 
 /** Printed colours. `on` is the text that reads on top of it. */
 const PAINT: Record<UnoColor, { fill: string; on: string }> = {
-  red: { fill: "#d62f2f", on: "#ffffff" },
-  yellow: { fill: "#ffc933", on: "#14203a" },
-  green: { fill: "#14803f", on: "#ffffff" },
-  blue: { fill: "#2459d6", on: "#ffffff" },
+  red: { fill: "var(--hue-red)", on: "var(--c0)" },
+  yellow: { fill: "var(--hue-yellow)", on: "var(--c0)" },
+  green: { fill: "var(--hue-green)", on: "var(--c0)" },
+  blue: { fill: "var(--hue-blue)", on: "var(--c0)" },
 };
-const INK = "#14203a";
+const INK = "var(--c1)";
 const isWild = (c: UnoCard) => c.kind === "wild" || c.kind === "wild4";
 
 /* ── The printed card ───────────────────────────────────────────────────── */
@@ -61,7 +61,7 @@ function Glyph({ card, size }: { card: UnoCard; size: number }) {
 }
 
 function Face({ card, w, veil }: { card: UnoCard; w: number; veil?: boolean }) {
-  const paint = card.color ? PAINT[card.color] : { fill: INK, on: "#ffffff" };
+  const paint = card.color ? PAINT[card.color] : { fill: INK, on: "var(--c5)" };
   const wild = isWild(card);
   const corner = w < 56 ? w * 0.3 : Math.max(20, w * 0.27);
   const index = (
@@ -71,19 +71,19 @@ function Face({ card, w, veil }: { card: UnoCard; w: number; veil?: boolean }) {
     </span>
   );
   return (
-    <span className="piece relative block" style={{ width: w, height: w * 1.5, borderRadius: w * 0.14, padding: w * 0.055 }}>
-      <span className="relative block h-full w-full overflow-hidden" style={{ background: paint.fill, color: paint.on, borderRadius: w * 0.1 }}>
+    <span className="piece relative block" style={{ width: w, height: w * 1.5, padding: w * 0.055 }}>
+      <span className="relative block h-full w-full overflow-hidden" style={{ background: paint.fill, color: paint.on }}>
         {/* the tilted oval */}
         <span
-          className="absolute left-1/2 top-1/2 overflow-hidden"
-          style={{ width: "62%", height: "74%", borderRadius: "50%", transform: "translate(-50%,-50%) rotate(28deg)", background: "#fff" }}
+          className="absolute left-1/2 top-1/2 overflow-hidden rounded-full"
+          style={{ width: "62%", height: "74%", transform: "translate(-50%,-50%) rotate(28deg)", background: "var(--c5)" }}
         >
           {wild &&
             UNO_COLORS.map((c, i) => (
               <span key={c} className="absolute h-1/2 w-1/2" style={{ background: PAINT[c].fill, left: i % 2 ? "50%" : 0, top: i > 1 ? "50%" : 0 }} />
             ))}
         </span>
-        <span className="absolute inset-0 grid place-items-center" style={{ color: wild ? "#fff" : INK }}>
+        <span className="absolute inset-0 grid place-items-center" style={{ color: wild ? "var(--c5)" : INK }}>
           {wild ? (
             <span className="pebble grid place-items-center" style={{ background: INK, width: w * 0.52, height: w * 0.48 }}>
               <Glyph card={card} size={w * 0.32} />
@@ -95,7 +95,7 @@ function Face({ card, w, veil }: { card: UnoCard; w: number; veil?: boolean }) {
         <span className="absolute" style={{ left: w * 0.045, top: w * 0.045 }}>{index}</span>
         {w >= 84 && <span className="absolute rotate-180" style={{ right: w * 0.045, bottom: w * 0.045 }}>{index}</span>}
         {/* set back: not playable now. Opaque, so overlapping cards stay clean. */}
-        <span className={cx("absolute inset-0 bg-ink transition-opacity", veil ? "opacity-50" : "opacity-0")} />
+        <span className={cx("absolute inset-0 bg-night transition-opacity", veil ? "opacity-50" : "opacity-0")} />
       </span>
     </span>
   );
@@ -103,7 +103,7 @@ function Face({ card, w, veil }: { card: UnoCard; w: number; veil?: boolean }) {
 
 function Back({ w }: { w: number }) {
   return (
-    <span className="relative grid place-items-center bg-ink" style={{ width: w, height: w * 1.5, borderRadius: w * 0.14, boxShadow: `inset 0 0 0 ${w * 0.055}px #fff, 0 3px 0 0 rgb(20 32 58 / .35)` }}>
+    <span className="relative grid place-items-center bg-[var(--c3)]" style={{ width: w, height: w * 1.5, boxShadow: `inset 0 0 0 ${w * 0.055}px var(--c5), 0 3px 0 0 var(--c0)` }}>
       <span className="pebble grid -rotate-12 place-items-center bg-paper text-ink" style={{ width: w * 0.68, height: w * 0.56 }}>
         <span className="font-display leading-none" style={{ fontSize: w * 0.27 }}>UNO</span>
       </span>
@@ -373,7 +373,7 @@ function Table({ room, game, players, youId, name, t }: Shared & { name: (id: st
                   whileTap={{ scale: 0.94 }}
                   transition={{ type: "spring", stiffness: 500, damping: 16 }}
                   onClick={() => gameAction({ type: "callUno" })}
-                  className={cx("rounded-control border-3 border-ink bg-[#ffc933] shrink-0 whitespace-nowrap px-4 font-display text-2xl leading-none text-ink", !drawn && "flex-1")}
+                  className={cx("rounded-control border-3 border-ink bg-[var(--hue-yellow)] shrink-0 whitespace-nowrap px-4 font-display text-2xl leading-none text-night", !drawn && "flex-1")}
                 >
                   {t("uno.shout")}
                 </motion.button>
@@ -411,8 +411,7 @@ function Table({ room, game, players, youId, name, t }: Shared & { name: (id: st
                       animate={{ y: up ? -10 : myTurn && !can ? 7 : 0, opacity: 1 }}
                       whileHover={{ y: can ? -10 : 0 }}
                       transition={{ type: "spring", stiffness: 420, damping: 30 }}
-                      className={cx("relative block", up && "z-10 outline-3 outline-ink")}
-                      style={{ borderRadius: cardWidth * 0.14 }}
+                      className={cx("relative block", up && "z-10 outline-3 outline-hot")}
                     >
                       <Face card={c} w={cardWidth} veil={myTurn && !can} />
                     </motion.button>
@@ -506,8 +505,9 @@ function Mat({
 
   return (
     <section
-      className="relative min-h-40 flex-1 overflow-hidden rounded-panel transition-colors duration-300"
-      style={{ background: paint.fill, color: paint.on }}
+      data-light={paint.fill.slice(4, -1)}
+      className="relative min-h-40 flex-1 overflow-hidden border-4 bg-night/60 transition-colors duration-300"
+      style={{ borderColor: paint.fill }}
     >
       <div className="absolute inset-0 flex flex-col px-3.5 pb-2.5 pt-2.5 sm:px-6 sm:py-4 short:px-4 short:py-2">
         <div className="flex shrink-0 items-start justify-between gap-3 lg:absolute lg:inset-x-6 lg:top-5">
@@ -516,7 +516,7 @@ function Mat({
             initial={{ scale: 0.7, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
             transition={{ type: "spring", stiffness: 380, damping: 20 }}
-            style={{ originX: 0 }}
+            style={{ originX: 0, color: paint.fill }}
             aria-label={t("uno.colorNow", { color: colorName(t, game.currentColor) })}
             className="flex items-center gap-2 font-display text-3xl leading-none sm:text-5xl lg:text-6xl short:text-2xl"
           >
@@ -540,8 +540,7 @@ function Mat({
                   aria-label={t("uno.drawHere")}
                   whileHover={canDraw ? { y: -4 } : undefined}
                   whileTap={canDraw ? { scale: 0.96 } : undefined}
-                  className={cx("relative block", urge && "outline-4 outline-offset-4 outline-current")}
-                  style={{ borderRadius: w * 0.14 }}
+                  className={cx("relative block", urge && "outline-4 outline-offset-4 outline-hot")}
                 >
                   <span className="absolute left-[4px] top-[5px]"><Back w={w} /></span>
                   <span className="relative block"><Back w={w} /></span>
@@ -590,8 +589,8 @@ function Mat({
                       animate={{ scale: 1, rotate: 0 }}
                       exit={{ scale: 0 }}
                       transition={{ type: "spring", stiffness: 420, damping: 16 }}
-                      className="pebble-c absolute grid place-items-center bg-ink font-display leading-none text-paper"
-                      style={{ width: Math.max(52, w * 0.62), height: Math.max(48, w * 0.58), right: -w * 0.26, bottom: -w * 0.1, fontSize: Math.max(24, w * 0.3), boxShadow: "0 0 0 3px #fff" }}
+                      className="pebble-c absolute grid place-items-center bg-hot leading-none text-night"
+                      style={{ width: Math.max(52, w * 0.62), height: Math.max(48, w * 0.58), right: -w * 0.26, bottom: -w * 0.1, fontSize: Math.max(24, w * 0.3), boxShadow: "0 0 0 3px var(--c5)" }}
                     >
                       +{game.pendingDraw}
                     </motion.span>
@@ -679,7 +678,7 @@ function RoundOver({ room, game, players, youId, t }: Shared) {
       </StatusBar>
       <div className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center gap-3 py-2 short:grid short:max-w-4xl short:grid-cols-2 short:content-center short:gap-x-6">
         <motion.div initial={{ scale: 0.85, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ duration: 0.25 }} className="flex items-center justify-center gap-4">
-          {winner && <Avatar emoji={winner.avatar} color={winner.color} size={72} />}
+          {winner && <Avatar spirit={winner.avatar} color={winner.color} size={72} />}
           <div className="min-w-0">
             <h2 className="text-balance font-display text-2xl leading-none sm:text-3xl">{id === youId ? t("uno.roundWonYou") : t("uno.roundWon", { name: winner?.name ?? "…" })}</h2>
             <p className="mt-1.5 text-lg font-bold">{t("uno.gained", { n: gained })}</p>
@@ -691,10 +690,10 @@ function RoundOver({ room, game, players, youId, t }: Shared) {
             const p = players[r.id];
             return (
               <li key={r.id} className="flex min-h-11 items-center gap-3 border-b border-line py-1 last:border-0 short:min-h-8 short:py-0.5">
-                <Avatar emoji={p.avatar} color={p.color} size={28} />
+                <Avatar spirit={p.avatar} color={p.color} size={28} />
                 <span className="w-24 shrink-0 truncate font-semibold sm:w-36">{r.id === youId ? t("common.youCap") : p.name}</span>
-                <span className="h-2.5 min-w-0 flex-1 overflow-hidden rounded-full bg-ink/10">
-                  <span className="block h-full rounded-full bg-ink" style={{ width: `${Math.min(100, (r.score / game.scoreTarget) * 100)}%` }} />
+                <span className="h-2.5 min-w-0 flex-1 overflow-hidden  bg-ink/10">
+                  <span className="block h-full  bg-ink" style={{ width: `${Math.min(100, (r.score / game.scoreTarget) * 100)}%` }} />
                 </span>
                 <span className="w-9 text-right font-bold tabular-nums">{r.score}</span>
               </li>

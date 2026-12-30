@@ -8,7 +8,7 @@ import { useStore } from "@/lib/store";
 import { useClock } from "@/lib/useClock";
 import { useT } from "@/lib/useT";
 import { HostAction, PlayerStrip, Results, StatusBar, useSize, type Rank, type SeatInfo } from "./kit";
-import { FitText, TEAMS, TEAM_BG, TeamMark, TeamScore, TeamTag, clock, otherTeam, useTeamWords } from "./teams";
+import { FitText, TEAMS, TEAM_BG, TEAM_LIGHT, TEAM_PANEL, TEAM_TEXT, TeamMark, TeamScore, TeamTag, clock, otherTeam, useTeamWords } from "./teams";
 import type { CodenamesCardColor, CodenamesMember, CodenamesRole, CodenamesTeam, CodenamesView, Player, RoomState } from "@shared";
 
 type Players = Record<string, Player>;
@@ -45,8 +45,8 @@ function Setup({ room, game, players }: { room: RoomState; game: CodenamesView; 
       <StatusBar mine={false}>{t("cn.setup")}</StatusBar>
       <div className="mx-auto grid w-full max-w-4xl flex-1 grid-cols-2 gap-2 pt-1 sm:max-h-[44rem] sm:gap-4">
         {TEAMS.map((team) => (
-          <section key={team} aria-label={words(team).name} className={cx("flex flex-col gap-2 rounded-panel p-2 sm:gap-3 sm:p-4", TEAM_BG[team])}>
-            <h2 className="flex items-center justify-center gap-2 font-display text-2xl leading-none sm:py-1 sm:text-3xl">
+          <section key={team} aria-label={words(team).name} data-light={TEAM_LIGHT[team]} className={cx("flex flex-col gap-2 p-2 sm:gap-3 sm:p-4", TEAM_PANEL[team])}>
+            <h2 className={cx("flex items-center justify-center gap-2 py-1 text-2xl leading-none sm:text-3xl", TEAM_TEXT[team])}>
               <TeamMark team={team} size={20} />
               {words(team).name}
             </h2>
@@ -112,7 +112,7 @@ function Spot({
       onClick={onTake}
       disabled={mine}
       aria-pressed={mine}
-      className={cx("piece flex flex-col gap-2 rounded-control p-2.5 text-left sm:p-4", grow ? "flex-1" : "short:sm:flex-1", mine && "outline-3 -outline-offset-3 outline-ink")}
+      className={cx("rim flex flex-col gap-2 bg-paper p-2.5 text-left sm:p-4", grow ? "flex-1" : "short:sm:flex-1", mine && "outline-3 -outline-offset-3 outline-hot")}
     >
       <span>
         <span className="block font-bold leading-tight sm:text-lg">{title}</span>
@@ -121,7 +121,7 @@ function Spot({
       <span className={cx("flex flex-col gap-1.5", !grow && "min-h-8")}>
         {people.map(({ id }) => (
           <span key={id} className="flex min-w-0 items-center gap-2">
-            <Avatar emoji={players[id]?.avatar ?? "?"} color={players[id]?.color ?? "#fff"} size={28} dim={!players[id]?.connected} />
+            <Avatar spirit={players[id]?.avatar ?? "craie"} color={players[id]?.color ?? "#fff"} size={28} dim={!players[id]?.connected} />
             <span className={cx("min-w-0 truncate text-sm sm:text-base", id === youId ? "font-bold" : "font-medium")}>
               {id === youId ? t("common.youCap") : players[id]?.name}
             </span>
@@ -347,16 +347,16 @@ function Grid({
 
 /** What a colour looks like. Always a fill AND a mark. */
 const FILL: Record<CodenamesCardColor, string> = {
-  red: "bg-team-red text-white",
-  blue: "bg-team-blue text-white",
+  red: "bg-team-red text-night",
+  blue: "bg-team-blue text-night",
   neutral: "bg-ink/20 text-ink",
-  assassin: "bg-ink text-paper",
+  assassin: "bg-ink text-night",
 };
 
 function Mark({ color, size }: { color: CodenamesCardColor; size: number }) {
   if (color === "red" || color === "blue") return <TeamMark team={color} size={size} />;
   if (color === "assassin") return <span style={{ fontSize: size * 1.15, lineHeight: 1 }}>💀</span>;
-  return <span className="rounded-full bg-current" style={{ width: size * 1.3, height: Math.max(2, size / 5) }} />;
+  return <span className=" bg-current" style={{ width: size * 1.3, height: Math.max(2, size / 5) }} />;
 }
 
 function WordCard({
@@ -405,7 +405,7 @@ function WordCard({
           "flex h-full w-full flex-col overflow-hidden rounded-card",
           // Hidden = a white piece you could pick up. Flipped = flat, full colour.
           shown ? FILL[shown] : "piece",
-          mine && "outline-3 outline-ink"
+          mine && "outline-3 outline-hot"
         )}
       >
         <span className="block min-h-0 flex-1 px-0.5 sm:px-1.5">
@@ -421,7 +421,7 @@ function WordCard({
         <span className="absolute -bottom-1.5 -right-1 z-10 flex -space-x-1.5">
           {voters.slice(0, 3).map((id) => (
             <motion.span key={id} initial={{ scale: 0 }} animate={{ scale: 1 }}>
-              <Avatar emoji={players[id].avatar} color={players[id].color} size={22} />
+              <Avatar spirit={players[id].avatar} color={players[id].color} size={22} />
             </motion.span>
           ))}
         </span>
@@ -474,7 +474,7 @@ function GiveClue({ game }: { game: CodenamesView }) {
         </div>
       </div>
       {error ? (
-        <p role="alert" className="grid min-h-12 place-items-center rounded-control bg-bad px-3 py-1 text-center font-semibold leading-tight text-white">{error}</p>
+        <p role="alert" className="grid min-h-12 place-items-center rounded-control bg-bad px-3 py-1 text-center font-semibold leading-tight text-night">{error}</p>
       ) : (
         <Button type="submit" full disabled={!clean}>
           {clean ? t("cn.submitClue", { word: clean.toLocaleUpperCase(), n: count }) : t("cn.writeClue")}

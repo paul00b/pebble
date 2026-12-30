@@ -1,10 +1,11 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { MotionConfig } from "framer-motion";
+import { Ambiance } from "@/components/Ambiance";
 import { NoticeStack } from "@/components/NoticeStack";
 import { Landing } from "@/screens/Landing";
 import { Lobby } from "@/screens/Lobby";
 import { JoinFlow, type Flow } from "@/screens/JoinFlow";
-import { PebbleGlyph } from "@/components/Wordmark";
+import { GameRune } from "@/pixel/react";
 import { useStore } from "@/lib/store";
 import { useT } from "@/lib/useT";
 
@@ -44,6 +45,7 @@ export default function App() {
 
   return (
     <MotionConfig reducedMotion="user">
+      <Ambiance />
       <NoticeStack />
 
       {resuming && !room ? (
@@ -76,8 +78,8 @@ function Resuming() {
   return (
     <div className="grid h-dvh place-items-center" role="status">
       <div className="flex flex-col items-center gap-4">
-        <span style={{ animation: "breathe 1.4s ease-in-out infinite" }}><PebbleGlyph size={72} /></span>
-        <p className="font-semibold">{t("conn.resuming")}</p>
+        <span style={{ animation: "breathe 1.2s steps(2) infinite" }}><GameRune game="sandbox" size={84} lit /></span>
+        <p className="text-lg">{t("conn.resuming")}</p>
       </div>
     </div>
   );

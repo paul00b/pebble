@@ -10,7 +10,10 @@ import { useSize } from "./kit";
 export type Team = "red" | "blue";
 export const TEAMS: Team[] = ["red", "blue"];
 export const otherTeam = (t: Team): Team => (t === "red" ? "blue" : "red");
-export const TEAM_BG: Record<Team, string> = { red: "bg-team-red text-white", blue: "bg-team-blue text-white" };
+export const TEAM_BG: Record<Team, string> = { red: "bg-team-red text-night", blue: "bg-team-blue text-night" };
+/** A whole camp: a dark panel in a frame of its colour. */
+export const TEAM_PANEL: Record<Team, string> = { red: "border-4 border-team-red bg-night/60", blue: "border-4 border-team-blue bg-night/60" };
+export const TEAM_LIGHT: Record<Team, string> = { red: "--hue-red", blue: "--hue-blue" };
 export const TEAM_TEXT: Record<Team, string> = { red: "text-team-red", blue: "text-team-blue" };
 
 /** The team's words, declined for use inside a sentence. */
@@ -36,7 +39,7 @@ export function TeamMark({ team, size = 14, className }: { team: Team; size?: nu
 /** Solid tag in the team's colour: shape + a word. */
 export function TeamTag({ team, children, className }: { team: Team; children: React.ReactNode; className?: string }) {
   return (
-    <span className={cx("inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-sm font-semibold leading-none", TEAM_BG[team], className)}>
+    <span className={cx("inline-flex shrink-0 items-center gap-1.5  px-2.5 py-1 text-sm font-semibold leading-none", TEAM_BG[team], className)}>
       <TeamMark team={team} size={11} />
       {children}
     </span>
@@ -52,7 +55,7 @@ export function TeamScore({ team, value, label, active }: { team: Team; value: n
       className={cx(
         "flex w-14 shrink-0 min-[22rem]:w-17 flex-col items-center justify-center rounded-control py-1 sm:w-24 short:sm:w-15",
         TEAM_BG[team],
-        active && "outline-3 outline-ink"
+        active && "outline-3 outline-hot"
       )}
     >
       <span className="flex items-center gap-1.5 font-display text-2xl leading-none tabular-nums sm:text-3xl">
@@ -158,7 +161,7 @@ export function FitText({
   const fit = useMemo(
     () =>
       width && height
-        ? fitText(text, width, height, min, max, display ? '400 $px "Bagel Fat One"' : '700 $px "Onest Variable"')
+        ? fitText(text, width, height, min, max, '$px "Pebble Pixel"')
         : null,
     [text, width, height, min, max, display, ready]
   );

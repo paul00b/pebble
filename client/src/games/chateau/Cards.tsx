@@ -41,8 +41,8 @@ export function MarketCard({
       transition={{ duration: 0.22 }}
       className={cx(
         "@container flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden rounded-card text-left",
-        closed ? "" : "piece",
-        selected && "outline-3 outline-ink"
+        closed ? "print" : "piece",
+        selected && "outline-3 outline-hot"
       )}
       style={{ background: DECK_PAPER[card.deck] }}
     >
@@ -76,14 +76,14 @@ export function TileFace({ cell, points }: { cell: ChateauCell; points?: number 
   const t = useT();
   if (!cell.cardId) {
     return (
-      <span className="grid h-full w-full place-items-center rounded-card bg-ink">
+      <span className="grid h-full w-full place-items-center bg-[var(--c3)] outline-3 -outline-offset-3 outline-ink">
         <span className="pebble-b h-[38%] w-[34%] bg-table" />
       </span>
     );
   }
   const card = chateauCardById(cell.cardId);
   return (
-    <span className="@container flex h-full w-full flex-col overflow-hidden rounded-card" style={{ background: DECK_PAPER[card.deck] }}>
+    <span className="print @container flex h-full w-full flex-col overflow-hidden rounded-card" style={{ background: DECK_PAPER[card.deck] }}>
       <DeckEdge deck={card.deck} className="h-1.5 @[8rem]:h-2.5" />
       <span className="flex min-h-0 flex-1 flex-col justify-between p-1 @[8rem]:p-2">
         <span className="flex items-start justify-between">

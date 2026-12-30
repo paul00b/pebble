@@ -23,13 +23,31 @@ export type GameId =
 /** High-level phase of a room. */
 export type RoomPhase = "lobby" | "playing" | "results";
 
+/** The pebble spirits a player can be. One id = one drawing, see
+ *  client/src/pixel/spirits.ts. */
+export const SPIRITS = [
+  "pousse", "mousse", "corne", "braise", "amanite", "lanterne", "quartz", "minuit",
+  "cyclope", "neige", "couronne", "lapin", "epine", "fleur", "bandeau", "craie",
+] as const;
+export type SpiritId = (typeof SPIRITS)[number];
+
+/** Any avatar to a spirit. Avatars used to be emojis, and phones still remember
+ *  those: each one always gives the same spirit. */
+export function toSpirit(avatar: unknown): SpiritId {
+  const a = typeof avatar === "string" ? avatar.slice(0, 16) : "";
+  if ((SPIRITS as readonly string[]).includes(a)) return a as SpiritId;
+  let h = 0;
+  for (const c of a) h = (h * 31 + (c.codePointAt(0) ?? 0)) % 9973;
+  return SPIRITS[h % SPIRITS.length];
+}
+
 /** A connected (or recently disconnected) participant in a room. */
 export interface Player {
   /** Stable per-session id, persisted client-side so a refresh keeps the seat. */
   id: string;
   name: string;
-  /** Emoji used as the avatar. */
-  avatar: string;
+  /** Which pebble spirit they are. */
+  avatar: SpiritId;
   /** Accent color (hex) chosen for this player. */
   color: string;
   isHost: boolean;
@@ -53,7 +71,7 @@ export interface ChatMessage {
   id: string;
   playerId: string;
   name: string;
-  avatar: string;
+  avatar: SpiritId;
   text: string;
   at: number;
 }

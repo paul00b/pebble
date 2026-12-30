@@ -94,7 +94,7 @@ export function Board({
             initial={index === fresh ? { scale: 1.35, opacity: 0 } : false}
             animate={{ scale: 1, opacity: 1 }}
             transition={{ duration: 0.26 }}
-            className={cx("piece absolute rounded-card", selected === index && "z-10 outline-3 outline-offset-2 outline-ink")}
+            className={cx("piece absolute rounded-card", selected === index && "z-10 outline-3 outline-offset-2 outline-hot")}
             style={style}
           >
             <TileFace cell={cell} points={score?.cells[index]} />

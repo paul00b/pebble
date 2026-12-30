@@ -9,9 +9,9 @@ export function ConnectionBadge() {
   return (
     <div
       role="status"
-      className="flex shrink-0 items-center justify-center gap-2 bg-ink px-4 py-1.5 text-sm font-medium text-paper"
+      className="flex shrink-0 items-center justify-center gap-2 bg-hot px-4 py-1.5 text-night"
     >
-      <span className="pebble h-2.5 w-2.5 bg-[#ffe066]" style={{ animation: "breathe 1.2s ease-in-out infinite" }} />
+      <span className="animate-ember h-2.5 w-2.5 bg-night" />
       {status === "connecting" ? t("conn.connecting") : t("conn.reconnecting")}
     </div>
   );

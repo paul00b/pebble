@@ -7,7 +7,7 @@ import { useStore } from "@/lib/store";
 import { useClock } from "@/lib/useClock";
 import { useT } from "@/lib/useT";
 import { HostAction, PlayerStrip, Results, StatusBar, type Rank, type SeatInfo } from "./kit";
-import { FitText, TEAMS, TEAM_BG, TEAM_TEXT, TeamMark, TeamScore, TeamTag, clock, otherTeam, useTeamWords, type Team } from "./teams";
+import { FitText, TEAMS, TEAM_LIGHT, TEAM_PANEL, TEAM_TEXT, TeamMark, TeamScore, TeamTag, clock, otherTeam, useTeamWords, type Team } from "./teams";
 import type { Devine9View, Player, RoomState } from "@shared";
 
 type Players = Record<string, Player>;
@@ -49,9 +49,10 @@ function Setup({ room, game, players }: { room: RoomState; game: Devine9View; pl
               disabled={mine}
               aria-pressed={mine}
               onClick={() => gameAction({ type: "setTeam", team })}
-              className={cx("flex flex-col gap-2.5 rounded-panel p-2.5 text-left sm:p-4", TEAM_BG[team], mine && "outline-4 outline-ink")}
+              data-light={TEAM_LIGHT[team]}
+              className={cx("flex flex-col gap-2.5 p-2.5 text-left sm:p-4", TEAM_PANEL[team], mine && "outline-4 outline-hot")}
             >
-              <span className="flex w-full items-center justify-center gap-2 font-display text-2xl leading-none sm:py-2 sm:text-4xl">
+              <span className={cx("flex w-full items-center justify-center gap-2 py-1 text-2xl leading-none sm:py-2 sm:text-4xl", TEAM_TEXT[team])}>
                 <TeamMark team={team} size={20} />
                 {words(team).name}
               </span>
@@ -59,14 +60,14 @@ function Setup({ room, game, players }: { room: RoomState; game: Devine9View; pl
                 {people.length === 0 && <span className="text-soft">{t("d9.nobody")}</span>}
                 {people.map(({ id }) => (
                   <span key={id} className="flex min-w-0 items-center gap-2">
-                    <Avatar emoji={players[id]?.avatar ?? "?"} color={players[id]?.color ?? "#fff"} size={30} dim={!players[id]?.connected} />
+                    <Avatar spirit={players[id]?.avatar ?? "craie"} color={players[id]?.color ?? "#fff"} size={30} dim={!players[id]?.connected} />
                     <span className={cx("min-w-0 truncate sm:text-lg", id === youId ? "font-bold" : "font-medium")}>
                       {id === youId ? t("common.youCap") : players[id]?.name}
                     </span>
                   </span>
                 ))}
               </span>
-              <span className={cx("grid min-h-11 w-full place-items-center rounded-control font-semibold", mine ? "bg-ink text-paper" : "bg-paper text-ink")}>
+              <span className={cx("grid min-h-11 w-full place-items-center rounded-control font-semibold", mine ? "bg-ink text-night" : "bg-paper text-ink")}>
                 {mine ? t("d9.yourTeam") : t("d9.join")}
               </span>
             </button>
@@ -137,7 +138,7 @@ function Turn({ room, game, players }: { room: RoomState; game: Devine9View; pla
       <PlayerStrip seats={seats} className="short:hidden" />
       <div className="mb-2.5 mt-1 flex shrink-0 items-stretch justify-center gap-2 short:hidden sm:gap-4">
         <TeamScore team="red" value={game.scores.red} label={t("d9.points")} active={guessers === "red"} />
-        <div className="grid min-h-14 min-w-0 max-w-xl flex-1 place-items-center rounded-control bg-paper/40 px-2 text-center font-semibold leading-tight">
+        <div className="grid min-h-14 min-w-0 max-w-xl flex-1 place-items-center rounded-control bg-paper/50 px-2 text-center font-semibold leading-tight">
           {reveal ? (
             <motion.span
               initial={{ scale: 0.6, opacity: 0 }}
@@ -213,7 +214,7 @@ function Card({ game }: { game: Devine9View }) {
               whileTap={live ? { scale: 0.94 } : undefined}
               className={cx(
                 "flex min-h-11 flex-col rounded-control p-1.5 transition-colors disabled:cursor-default",
-                on ? "bg-good text-white" : reveal && !live ? "bg-paper/40" : "piece"
+                on ? "bg-good text-night" : reveal && !live ? "bg-paper/50" : "piece"
               )}
             >
               <span className="min-h-0 w-full flex-1"><FitText text={word} min={13} max={34} /></span>
@@ -234,7 +235,7 @@ function Card({ game }: { game: Devine9View }) {
         whileTap={live ? { scale: 0.97 } : undefined}
         className={cx(
           "flex min-h-14 shrink-0 items-center gap-3 rounded-control px-4 py-1.5 text-left disabled:cursor-default sm:min-h-18 short:min-h-11",
-          game.bombHit ? "bg-bad text-white" : "bg-ink text-paper"
+          game.bombHit ? "bg-bad text-night" : "bg-ink text-night"
         )}
       >
         <span className="text-3xl leading-none" aria-hidden>{game.bombHit ? "💥" : "💣"}</span>
@@ -279,7 +280,7 @@ function Stage({ game, guessing }: { game: Devine9View; guessing: boolean }) {
                   className={cx(
                     "grid h-8 w-8 place-items-center sm:h-14 sm:w-14",
                     ["pebble-a", "pebble-b", "pebble-c"][i % 3],
-                    i < game.foundCount ? "bg-good text-white" : "bg-paper/50 outline-2 -outline-offset-2 outline-line"
+                    i < game.foundCount ? "bg-good text-night" : "bg-paper/50 outline-2 -outline-offset-2 outline-line"
                   )}
                 >
                   {i < game.foundCount && <Icon name="check" size={18} />}
@@ -288,7 +289,7 @@ function Stage({ game, guessing }: { game: Devine9View; guessing: boolean }) {
             </div>
             <p role="status" className="font-display text-2xl leading-none sm:text-4xl">{t("d9.found", { n: game.foundCount })}</p>
           </div>
-          <p className={cx("shrink-0 rounded-control px-3 py-2 text-center font-semibold leading-tight", game.bombHit ? "bg-bad text-white" : "short:hidden")}>
+          <p className={cx("shrink-0 rounded-control px-3 py-2 text-center font-semibold leading-tight", game.bombHit ? "bg-bad text-night" : "short:hidden")}>
             {game.bombHit ? `💥 ${t("d9.bombSaid")}` : t("d9.rule")}
           </p>
         </>
