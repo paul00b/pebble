@@ -41,8 +41,8 @@ export function BombParty({ room }: { room: RoomState }) {
           Nothing else in this game is that warm, so you see it without reading. */}
       {mine && <div aria-hidden className="animate-ember pointer-events-none fixed inset-x-0 top-0 z-50 h-[var(--app-h,100dvh)] border-8 border-hot short:border-6" />}
 
-      <div className="flex shrink-0 flex-col gap-2 short:flex-row">
-        <div data-light={mine ? "" : undefined} className={cx("rim relative flex min-h-14 items-center justify-center gap-3 px-3 short:min-h-11 short:flex-1", mine ? "sheen overflow-hidden bg-hot text-night" : "bg-paper")}>
+      <div className="shrink-0">
+        <div data-light={mine ? "" : undefined} className={cx("rim relative flex min-h-14 items-center justify-center gap-3 px-3 short:min-h-11", mine ? "sheen overflow-hidden bg-hot text-night" : "bg-paper")}>
           {mine ? (
             <motion.p key="mine" role="alert" initial={{ scale: 1.5 }} animate={{ scale: 1 }} transition={{ type: "spring", stiffness: 500, damping: 16 }} className="text-center text-4xl leading-none short:text-2xl">
               {t("bomb.yourTurn")}
@@ -56,24 +56,35 @@ export function BombParty({ room }: { room: RoomState }) {
             </>
           )}
         </div>
-        <div className="flex items-center justify-center gap-4">
-          <span className="text-xl leading-none short:hidden">{t("bomb.wordWith")}</span>
-          <motion.span
-            key={game.prompt}
-            initial={{ y: -14, scale: 1.25 }}
-            animate={{ y: 0, scale: 1 }}
-            transition={{ type: "spring", stiffness: 500, damping: 18 }}
-            className={cx("border-4 px-4 pb-0.5 pt-1 text-6xl leading-none short:px-3 short:text-4xl", mine ? "border-hot bg-night text-hot" : "border-ink/30 bg-night text-ink")}
-          >
-            {game.prompt}
-          </motion.span>
-        </div>
       </div>
 
       <Arena game={game} players={players} ids={ids} mine={mine} />
       <Caption game={game} players={players} mine={mine} />
-      {alive ? <WordField game={game} mine={mine} soon={next === youId} /> : <p className="py-3 text-center text-lg">{t("bomb.watching")}</p>}
+      {/* The syllable sits on the field, where your eyes are while you type. */}
+      <div className="mx-auto flex w-full max-w-xl shrink-0 flex-col gap-2.5 short:max-w-3xl short:flex-row short:items-center short:justify-center">
+        <Syllable prompt={game.prompt} mine={mine} />
+        {alive && <WordField game={game} mine={mine} soon={next === youId} />}
+      </div>
+      {!alive && <p className="py-3 text-center text-lg">{t("bomb.watching")}</p>}
       {alive && <Letters have={game.alphabet[youId!] ?? ""} />}
+    </div>
+  );
+}
+
+function Syllable({ prompt, mine }: { prompt: string; mine: boolean }) {
+  const t = useT();
+  return (
+    <div className="flex shrink-0 items-center justify-center gap-4">
+      <span className="text-xl leading-none short:hidden">{t("bomb.wordWith")}</span>
+      <motion.span
+        key={prompt}
+        initial={{ y: -14, scale: 1.25 }}
+        animate={{ y: 0, scale: 1 }}
+        transition={{ type: "spring", stiffness: 500, damping: 18 }}
+        className={cx("border-4 bg-night px-4 pb-0.5 pt-1 text-6xl leading-none short:px-3 short:text-4xl", mine ? "border-hot text-hot" : "border-ink/30 text-ink")}
+      >
+        {prompt}
+      </motion.span>
     </div>
   );
 }
@@ -268,7 +279,7 @@ function WordField({ game, mine, soon }: { game: BombPartyView; mine: boolean; s
 
   return (
     <form
-      className="mx-auto flex w-full max-w-xl shrink-0 items-center gap-2"
+      className="flex w-full min-w-0 items-center gap-2 short:flex-1"
       onSubmit={(ev) => {
         ev.preventDefault();
         ref.current?.focus({ preventScroll: true });
@@ -298,7 +309,7 @@ function WordField({ game, mine, soon }: { game: BombPartyView; mine: boolean; s
         enterKeyHint="send"
         className={cx("min-h-15 border-4 text-2xl short:min-h-12", mine ? "border-hot" : "border-ink/20 bg-table focus:border-ink/40")}
       />
-      <Button type="submit" disabled={!mine || !input.trim()} size="lg" className="min-h-13 px-5 short:min-h-10">{t("common.send")}</Button>
+      <Button type="submit" disabled={!mine || !input.trim()} size="lg" className="min-h-13 px-5 short:min-h-10 short:max-sm:hidden">{t("common.send")}</Button>
     </form>
   );
 }
